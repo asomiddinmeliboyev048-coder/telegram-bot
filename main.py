@@ -3,6 +3,7 @@ print("DEBUG: Kod o'qilmoqda...")
 
 # ================= IMPORTS =================
 import asyncio
+import base64
 import os
 import subprocess
 import logging
@@ -328,7 +329,8 @@ def get_users():
 def main_menu():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
     kb.add("🎤 Text → Voice", "🎬 Video → MP3")
-    kb.add("🎙 Ovoz → Matn", "🔵 Circle Video")
+    kb.add("🎙 Ovoz → Matn", "📸 Rasm → Matn")
+    kb.add("🔵 Circle Video", premium.BUTTON_TEXT)
     kb.add(premium.BUTTON_TEXT)
     return kb
 
@@ -457,6 +459,120 @@ async def stat_cmd(m):
         logger.error(f"Stat command error: {e}")
 
 AUTO_POST_TEXT = None
+
+# ================= IMAGE TO TEXT (OCR) =================
+@bot.message_handler(content_types=['photo', 'document'])
+async def image_to_text_handler(m):
+    """Rasm ichidagi yozuvlarni Groq Vision orqali matnga ajratadi."""
+    cid = m.chat.id
+    user_id = m.from_user.id
+
+    # Hujjat sifatida yuborilgan oddiy fayllarni OCR deb qabul qilmaymiz.
+    if m.document and not (m.document.mime_type or "").lower().startswith("image/"):
+        return
+
+    if not await check_subscription(user_id):
+        kb = types.InlineKeyboardMarkup()
+        kb.add(types.InlineKeyboardButton("📢 Obuna bo'lish", url="https://t.me/meliboyevdev"))
+        kb.add(types.InlineKeyboardButton("✅ Tekshirish", callback_data="check"))
+        await bot.send_message(cid, "❗️ Avval kanalga a'zo bo'ling:", reply_markup=kb)
+        return
+
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        await bot.send_message(
+            cid,
+            "⚙️ <b>Rasmdan matn olish xizmati sozlanmagan.</b>\n\n"
+            "Administrator Render sozlamalarida GROQ_API_KEY kalitini tekshirishi kerak.",
+            parse_mode="HTML",
+            reply_markup=main_menu()
+        )
+        logger.error("GROQ_API_KEY sozlanmagan; OCR so'rovi bajarilmadi")
+        return
+
+    media = m.photo[-1] if m.photo else m.document
+    file_size = getattr(media, "file_size", 0) or 0
+    if file_size > 20 * 1024 * 1024:
+        await bot.send_message(
+            cid,
+            "❌ <b>Rasm hajmi juda katta.</b>\n\n"
+            "📦 Telegram orqali yuklab olish uchun rasm 20 MB dan kichik bo'lishi kerak.\n"
+            "💡 Rasmni siqib yoki kichraytirib qayta yuboring.",
+            parse_mode="HTML"
+        )
+        return
+
+    status = await bot.send_message(cid, "🔎 Rasm tekshirilmoqda, matn ajratib olinmoqda...")
+    image_path = None
+    try:
+        file_info = await bot.get_file(media.file_id)
+        image_bytes = await bot.download_file(file_info.file_path)
+        if not image_bytes:
+            raise ValueError("Bo'sh rasm fayli")
+        if len(image_bytes) > 20 * 1024 * 1024:
+            raise ValueError("Rasm hajmi 20 MB limitdan katta")
+
+        mime_type = (getattr(m.document, "mime_type", None) if m.document else None) or "image/jpeg"
+        if mime_type not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+            mime_type = "image/jpeg"
+        encoded_image = base64.b64encode(image_bytes).decode("ascii")
+        data_url = f"data:{mime_type};base64,{encoded_image}"
+
+        from groq import AsyncGroq
+        client = AsyncGroq(api_key=api_key, timeout=120.0, max_retries=1)
+        result = await client.chat.completions.create(
+            model="qwen/qwen3.8-27b",
+            messages=[{
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": (
+                            "Rasmdagi barcha ko'rinadigan yozuvlarni OCR qilib, asl yozilishida "
+                            "va asl tilida ko'chirib ber. Matnning tartibi, sarlavhalari, raqamlari, "
+                            "formulalari va bandlarini saqla. Tarjima qilma, izoh yoki taxmin qo'shma. "
+                            "O'qib bo'lmaydigan joyni [aniq emas] deb belgilagin. Faqat ajratilgan matnni qaytar."
+                        )
+                    },
+                    {"type": "image_url", "image_url": {"url": data_url}}
+                ]
+            }],
+            temperature=0,
+            max_completion_tokens=4096
+        )
+        extracted = (result.choices[0].message.content or "").strip()
+        if not extracted:
+            await bot.edit_message_text(
+                "🤔 <b>Rasm ichidan matn topilmadi.</b>\n\nRasm tiniqroq ekanini tekshirib, qayta yuboring.",
+                cid, status.message_id, parse_mode="HTML"
+            )
+            return
+
+        header = "📄 <b>Rasmdan aniqlangan matn:</b>\n\n"
+        chunks = [extracted[i:i + 3900] for i in range(0, len(extracted), 3900)]
+        await bot.edit_message_text(header + html.escape(chunks[0]), cid, status.message_id, parse_mode="HTML")
+        for chunk in chunks[1:]:
+            await bot.send_message(cid, html.escape(chunk), parse_mode="HTML")
+    except Exception as e:
+        logger.exception("Image-to-text OCR xatosi")
+        detail = str(e).lower()
+        if "authentication" in detail or "api key" in detail or "401" in detail:
+            message = "🔑 <b>Rasmdan matn olish xizmati sozlamasida muammo bor.</b> Administrator API kalitini tekshirishi kerak."
+        elif "rate limit" in detail or "429" in detail:
+            message = "⏳ <b>So'rovlar vaqtinchalik cheklangan.</b> Birozdan keyin rasmni qayta yuboring."
+        elif "timeout" in detail or "connection" in detail:
+            message = "🌐 <b>Aloqa muammosi.</b> Server AI xizmatiga ulana olmadi. Keyinroq qayta urinib ko'ring."
+        elif "too large" in detail or "20 mb" in detail:
+            message = "❌ <b>Rasm hajmi juda katta.</b> Rasmni kichraytirib, qayta yuboring."
+        else:
+            message = "❌ <b>Rasmdagi matnni aniqlab bo'lmadi.</b> Iltimos, tiniqroq rasm yuboring."
+        try:
+            await bot.edit_message_text(message, cid, status.message_id, parse_mode="HTML")
+        except Exception:
+            await bot.send_message(cid, message, parse_mode="HTML")
+    finally:
+        safe_remove(image_path)
+
 
 # ================= SPEECH TO TEXT =================
 @bot.message_handler(content_types=['voice', 'audio'])
