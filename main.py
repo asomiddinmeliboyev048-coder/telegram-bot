@@ -106,6 +106,36 @@ def lazy_load_modules():
         edge_tts = et
     return yt_dlp, edge_tts
 
+# ================= O'ZBEKCHA XATOLIKLAR =================
+def friendly_telegram_error(error, operation=""):
+    """Telegram/API xatolarini foydalanuvchi tushunadigan o'zbekcha matnga aylantiradi."""
+    detail = str(error).lower()
+
+    if any(x in detail for x in ("file is too big", "file is too large", "entity_too_large")):
+        return (
+            "❌ <b>Faylni yuklab bo'lmadi.</b>\n\n"
+            "📦 <b>Sabab:</b> Video hajmi Telegram botining yuklab olish cheklovidan katta. "
+            "Telegram Bot API orqali botlar odatda 20 MB gacha bo'lgan fayllarni yuklab olishi mumkin.\n\n"
+            "💡 <b>Yechim:</b> Videoni 20 MB dan kichikroq qilib siqing yoki qisqaroq video yuboring."
+        )
+    if "too many requests" in detail or "retry after" in detail:
+        return "⏳ <b>So'rovlar juda ko'p.</b> Iltimos, 1-2 daqiqa kutib, qayta urinib ko'ring."
+    if "bot was blocked by the user" in detail:
+        return "⚠️ Botga xabar yuborib bo'lmadi. Foydalanuvchi botni bloklagan bo'lishi mumkin."
+    if "chat not found" in detail:
+        return "⚠️ Suhbat topilmadi. Botni qayta ochib, /start buyrug'ini yuboring."
+    if "message is not modified" in detail:
+        return "ℹ️ Xabarda o'zgarish yo'q."
+    if any(x in detail for x in ("connection", "network", "timed out", "timeout")):
+        return "🌐 <b>Aloqa uzildi.</b> Internet yoki server bilan bog'lanishda muammo yuz berdi. Birozdan keyin qayta urinib ko'ring."
+
+    logger.exception("Telegram/API xatoligi (%s): %s", operation or "noma'lum amal", error)
+    return (
+        "❌ <b>Amalni bajarib bo'lmadi.</b>\n\n"
+        "Kutilmagan texnik xatolik yuz berdi. Iltimos, birozdan keyin qayta urinib ko'ring. "
+        "Muammo davom etsa, bot administratoriga xabar bering."
+    )
+
 # ================= ASYNC HELPER =================
 async def run_in_thread(func, *args, **kwargs):
     try:
@@ -1341,6 +1371,23 @@ async def video_handler(m):
     output_path = None
     try:
         msg = await bot.send_message(cid, "⏳ Video yuklanmoqda...")
+
+        # Telegram Bot API cloud orqali botlar faylni 20 MB gacha yuklab olishi mumkin.
+        # Hajmni get_file/download_file chaqiruvidan OLDIN tekshiramiz.
+        incoming_size = getattr(m.video, "file_size", None)
+        if incoming_size and incoming_size > 20 * 1024 * 1024:
+            size_mb = incoming_size / (1024 * 1024)
+            await bot.edit_message_text(
+                "❌ <b>Videoni yuklab bo'lmadi.</b>\n\n"
+                f"📦 <b>Video hajmi:</b> {size_mb:.1f} MB\n"
+                "⚠️ <b>Sabab:</b> Telegram botlari orqali videoni yuklab olish limiti 20 MB. "
+                "Siz yuborgan video bu limitdan katta.\n\n"
+                "💡 <b>Yechim:</b> Videoni 20 MB dan kichikroq qilib siqing yoki qisqaroq video yuboring.",
+                cid, msg.message_id, parse_mode="HTML", reply_markup=main_menu()
+            )
+            user_state[cid] = None
+            return
+
         file_info = await bot.get_file(m.video.file_id)
         downloaded_file = await bot.download_file(file_info.file_path)
         input_path = os.path.join(TEMP_DIR, f"{cid}_input.mp4")
@@ -1371,9 +1418,11 @@ async def video_handler(m):
 
         user_state[cid] = None
     except Exception as e:
-        logger.error(f"Video processing error for user {cid}: {e}")
+        logger.exception("Video processing error for user %s", cid)
+        user_state[cid] = None
         try:
-            await bot.send_message(cid, f"❌ Xatolik: {str(e)[:100]}", reply_markup=main_menu())
+            error_text = friendly_telegram_error(e, operation="video yuklash/ishlash")
+            await bot.send_message(cid, error_text, parse_mode="HTML", reply_markup=main_menu())
         except Exception:
             pass
         if input_path:
