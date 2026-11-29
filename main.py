@@ -981,7 +981,6 @@ async def handle_tts(m):
     layer2_path = os.path.join(TEMP_DIR, f"{cid}_{uid}_venom_layer2.mp3")
     mixed_path = os.path.join(TEMP_DIR, f"{cid}_{uid}_venom_mixed.mp3")
     dl_path = os.path.join(TEMP_DIR, f"dl_{cid}_{uid}.mp3")   # "Yuklab olish" tugmasi uchun nusxa
-    caption_text = txt if len(txt) <= 100 else txt[:100] + "..."
     msg = None
 
     try:
@@ -1037,12 +1036,7 @@ async def handle_tts(m):
                     break
 
         await safe_edit("📤 Yuborilmoqda...", cid, msg.message_id)
-        voice_emoji = "🤡" if voice_type == "funny" else "🎭" if voice_type == "venom" else "🎙️"
-        # Matn HTML uchun xavfsizlantiriladi (teglar buzilmasligi uchun kesilmaydi)
-        caption = f"{voice_emoji} {html.escape(caption_text)}"
-        if not is_prem:
-            # Natija tagida faqat qisqa "Bepul bilim ol" havolasi (premiumga reklama chiqmaydi)
-            caption += f"\n\n{PROMO_HTML}"
+        # Ovozli xabar faqat audio ko'rinishida yuboriladi, matnli caption ko'rsatilmaydi.
 
         # Yuklab olish tugmasi: premium uchun ishlaydi, bepul foydalanuvchiga premium haqida xabar ko'rsatadi
         dl_kb = types.InlineKeyboardMarkup()
@@ -1054,7 +1048,7 @@ async def handle_tts(m):
             shutil.copyfile(file_to_send, dl_path)
 
         with open(file_to_send, "rb") as f:
-            await bot.send_voice(cid, f, caption=caption, parse_mode='HTML', reply_markup=dl_kb)
+            await bot.send_voice(cid, f, reply_markup=dl_kb)
 
         # Muvaffaqiyatli bajarilgan so'rovni kunlik limitga hisoblash (faqat bepul tarif)
         if not is_prem:
