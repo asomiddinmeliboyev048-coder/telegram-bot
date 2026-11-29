@@ -12,18 +12,18 @@ _VOICE_CACHE = None
 _VOICE_CACHE_LOCK = asyncio.Lock()
 
 _SCRIPT_PATTERNS = (
-    (r"[\\uAC00-\\uD7AF]", "ko"), (r"[\\u3040-\\u30FF]", "ja"),
-    (r"[\\u4E00-\\u9FFF]", "zh"), (r"[\\u0600-\\u06FF]", "ar"),
-    (r"[\\u0590-\\u05FF]", "he"), (r"[\\u0E00-\\u0E7F]", "th"),
-    (r"[\\u0900-\\u097F]", "hi"), (r"[\\u0980-\\u09FF]", "bn"),
-    (r"[\\u0A00-\\u0A7F]", "pa"), (r"[\\u0A80-\\u0AFF]", "gu"),
-    (r"[\\u0B00-\\u0B7F]", "or"), (r"[\\u0B80-\\u0BFF]", "ta"),
-    (r"[\\u0C00-\\u0C7F]", "te"), (r"[\\u0C80-\\u0CFF]", "kn"),
-    (r"[\\u0D00-\\u0D7F]", "ml"), (r"[\\u0D80-\\u0DFF]", "si"),
-    (r"[\\u0E80-\\u0EFF]", "lo"), (r"[\\u1000-\\u109F]", "my"),
-    (r"[\\u1780-\\u17FF]", "km"), (r"[\\u0370-\\u03FF]", "el"),
-    (r"[\\u0400-\\u052F]", "ru"), (r"[\\u0530-\\u058F]", "hy"),
-    (r"[\\u10A0-\\u10FF]", "ka"), (r"[\\u1200-\\u137F]", "am"),
+    (r"[\uAC00-\uD7AF]", "ko"), (r"[\u3040-\u30FF]", "ja"),
+    (r"[\u4E00-\u9FFF]", "zh"), (r"[\u0600-\u06FF]", "ar"),
+    (r"[\u0590-\u05FF]", "he"), (r"[\u0E00-\u0E7F]", "th"),
+    (r"[\u0900-\u097F]", "hi"), (r"[\u0980-\u09FF]", "bn"),
+    (r"[\u0A00-\u0A7F]", "pa"), (r"[\u0A80-\u0AFF]", "gu"),
+    (r"[\u0B00-\u0B7F]", "or"), (r"[\u0B80-\u0BFF]", "ta"),
+    (r"[\u0C00-\u0C7F]", "te"), (r"[\u0C80-\u0CFF]", "kn"),
+    (r"[\u0D00-\u0D7F]", "ml"), (r"[\u0D80-\u0DFF]", "si"),
+    (r"[\u0E80-\u0EFF]", "lo"), (r"[\u1000-\u109F]", "my"),
+    (r"[\u1780-\u17FF]", "km"), (r"[\u0370-\u03FF]", "el"),
+    (r"[\u0400-\u052F]", "ru"), (r"[\u0530-\u058F]", "hy"),
+    (r"[\u10A0-\u10FF]", "ka"), (r"[\u1200-\u137F]", "am"),
 )
 
 # Uzbek Latin and English share the same basic alphabet. These lexical signals
@@ -58,7 +58,7 @@ def _looks_like_uzbek_latin(text):
     """Return True only when Uzbek lexical evidence is stronger than a guess."""
     normalized = unicodedata.normalize("NFKC", text).lower().translate(_UZ_APOSTROPHES)
     # Apostrophe-bearing Uzbek letters/words are especially strong evidence.
-    if re.search(r"\\b(?:o|g)'[a-z]+", normalized):
+    if re.search(r"\b(?:o|g)'[a-z]+", normalized):
         return True
 
     words = re.findall(r"[a-z]+(?:'[a-z]+)?", normalized)
