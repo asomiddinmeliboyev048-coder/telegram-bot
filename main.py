@@ -461,15 +461,12 @@ async def stat_cmd(m):
 AUTO_POST_TEXT = None
 
 # ================= IMAGE TO TEXT (OCR) =================
-@bot.message_handler(content_types=['photo', 'document'])
+@bot.message_handler(content_types=['photo'])
+@bot.message_handler(content_types=['document'], func=lambda m: bool(m.document and (m.document.mime_type or '').lower().startswith('image/')))
 async def image_to_text_handler(m):
     """Rasm ichidagi yozuvlarni Groq Vision orqali matnga ajratadi."""
     cid = m.chat.id
     user_id = m.from_user.id
-
-    # Hujjat sifatida yuborilgan oddiy fayllarni OCR deb qabul qilmaymiz.
-    if m.document and not (m.document.mime_type or "").lower().startswith("image/"):
-        return
 
     if not await check_subscription(user_id):
         kb = types.InlineKeyboardMarkup()
@@ -744,6 +741,16 @@ async def text_handler(m):
         if txt in ["⬅️ Orqaga", "🔙 Orqaga"]:
             user_state[cid] = None
             await bot.send_message(cid, "📋 Asosiy menu", reply_markup=main_menu())
+            return
+
+        if txt == "📸 Rasm → Matn":
+            await bot.send_message(
+                cid,
+                "📸 <b>Rasmdan matn olish</b>\\n\\n"
+                "Endi menga matn yozilgan rasm yoki skrinshot yuboring. "
+                "Rasmdagi yozuvlarni ajratib, asl tilida matn qilib qaytaraman.",
+                parse_mode="HTML"
+            )
             return
 
         if txt == "🎙 Ovoz → Matn":
