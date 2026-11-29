@@ -108,31 +108,51 @@ def lazy_load_modules():
 
 # ================= O'ZBEKCHA XATOLIKLAR =================
 def friendly_telegram_error(error, operation=""):
-    """Telegram/API xatolarini foydalanuvchi tushunadigan o'zbekcha matnga aylantiradi."""
+    """Telegram va media xatolarini foydalanuvchiga sodda o'zbekcha tushuntiradi."""
     detail = str(error).lower()
+    op = str(operation).lower()
 
-    if any(x in detail for x in ("file is too big", "file is too large", "entity_too_large")):
+    # Telegram fayl hajmi cheklovi: get_file/download_file va send_* limitlari farq qiladi.
+    if any(x in detail for x in (
+        "file is too big", "file is too large", "entity_too_large",
+        "request entity too large", "file_part_size"
+    )):
+        if any(x in op for x in ("download", "get_file", "yuklab olish", "video yuklash")):
+            return (
+                "❌ <b>Videoni yuklab bo'lmadi.</b>\n\n"
+                "📦 <b>Sabab:</b> Fayl Telegram botlari uchun yuklab olish cheklovidan katta "
+                "(odatda 20 MB).\n\n"
+                "💡 <b>Yechim:</b> Videoni 20 MB dan kichikroq qilib siqing yoki qisqaroq video yuboring."
+            )
         return (
-            "❌ <b>Faylni yuklab bo'lmadi.</b>\n\n"
-            "📦 <b>Sabab:</b> Video hajmi Telegram botining yuklab olish cheklovidan katta. "
-            "Telegram Bot API orqali botlar odatda 20 MB gacha bo'lgan fayllarni yuklab olishi mumkin.\n\n"
-            "💡 <b>Yechim:</b> Videoni 20 MB dan kichikroq qilib siqing yoki qisqaroq video yuboring."
+            "❌ <b>Faylni Telegram'ga yuborib bo'lmadi.</b>\n\n"
+            "📦 <b>Sabab:</b> Tayyor fayl Telegram botlari uchun yuborish hajmi cheklovidan katta "
+            "(odatda 50 MB).\n\n"
+            "💡 <b>Yechim:</b> Faylni siqing yoki qisqaroq/kichikroq fayl bilan qayta urinib ko'ring."
         )
     if "too many requests" in detail or "retry after" in detail:
-        return "⏳ <b>So'rovlar juda ko'p.</b> Iltimos, 1-2 daqiqa kutib, qayta urinib ko'ring."
-    if "bot was blocked by the user" in detail:
-        return "⚠️ Botga xabar yuborib bo'lmadi. Foydalanuvchi botni bloklagan bo'lishi mumkin."
+        return "⏳ <b>So'rovlar juda ko'p.</b> Telegram vaqtinchalik cheklov qo'ydi. 1-2 daqiqa kutib, qayta urinib ko'ring."
+    if "bot was blocked by the user" in detail or "user is deactivated" in detail:
+        return "⚠️ <b>Xabar yuborilmadi.</b> Qabul qiluvchi botni bloklagan yoki akkaunti faol emas."
     if "chat not found" in detail:
-        return "⚠️ Suhbat topilmadi. Botni qayta ochib, /start buyrug'ini yuboring."
+        return "⚠️ <b>Suhbat topilmadi.</b> Botni qayta ochib, /start buyrug'ini yuboring."
     if "message is not modified" in detail:
         return "ℹ️ Xabarda o'zgarish yo'q."
+    if "message is too long" in detail:
+        return "⚠️ <b>Matn juda uzun.</b> Iltimos, qisqaroq matn yuboring."
+    if "can't parse entities" in detail or "parse entities" in detail:
+        return "⚠️ <b>Matn formatida xatolik.</b> Maxsus belgilar yoki HTML formatini tekshirib, qayta urinib ko'ring."
+    if "wrong file identifier" in detail or "file_id_invalid" in detail:
+        return "⚠️ <b>Faylni topib bo'lmadi.</b> Iltimos, faylni qaytadan yuboring."
+    if "forbidden" in detail or "not enough rights" in detail:
+        return "⚠️ <b>Ruxsat yetarli emas.</b> Botga ushbu amalni bajarish uchun kerakli huquq berilmagan."
     if any(x in detail for x in ("connection", "network", "timed out", "timeout")):
-        return "🌐 <b>Aloqa uzildi.</b> Internet yoki server bilan bog'lanishda muammo yuz berdi. Birozdan keyin qayta urinib ko'ring."
+        return "🌐 <b>Aloqa uzildi.</b> Internet yoki server bilan bog'lanishda vaqtinchalik muammo yuz berdi. Birozdan keyin qayta urinib ko'ring."
 
-    logger.exception("Telegram/API xatoligi (%s): %s", operation or "noma'lum amal", error)
+    logger.error("Telegram/API xatoligi (%s): %s", operation or "noma'lum amal", error)
     return (
         "❌ <b>Amalni bajarib bo'lmadi.</b>\n\n"
-        "Kutilmagan texnik xatolik yuz berdi. Iltimos, birozdan keyin qayta urinib ko'ring. "
+        "Kutilmagan texnik muammo yuz berdi. Iltimos, birozdan keyin qayta urinib ko'ring. "
         "Muammo davom etsa, bot administratoriga xabar bering."
     )
 
@@ -601,7 +621,7 @@ async def text_handler(m):
     except Exception as e:
         logger.error(f"Text handler error for user {cid}: {e}")
         try:
-            await bot.send_message(cid, f"❌ Xatolik: {str(e)[:100]}", reply_markup=main_menu())
+            await bot.send_message(cid, friendly_telegram_error(e, operation="matn bilan ishlash"), parse_mode="HTML", reply_markup=main_menu())
         except Exception:
             pass
 
@@ -813,7 +833,7 @@ async def handle_tts(m):
 
     except Exception as e:
         logger.error(f"TTS error: {e}")
-        await bot.send_message(cid, f"❌ Xatolik: {str(e)[:100]}", reply_markup=main_menu())
+        await bot.send_message(cid, friendly_telegram_error(e, operation="matn bilan ishlash"), parse_mode="HTML", reply_markup=main_menu())
     finally:
         for p in (input_path, output_path, layer1_path, layer2_path, mixed_path):
             safe_remove(p)
@@ -830,7 +850,7 @@ async def broadcast_media_handler(m):
         await handle_broadcast(m)
     except Exception as e:
         logger.error(f"Broadcast media handler error: {e}")
-        await bot.send_message(m.chat.id, f"❌ Media post yuborishda xatolik: {str(e)[:150]}")
+        await bot.send_message(m.chat.id, friendly_telegram_error(e, operation="media yuborish"), parse_mode="HTML")
 
 
 # ================= BROADCAST =================
@@ -854,7 +874,7 @@ async def handle_broadcast(m):
         user_state[cid] = None
     except Exception as e:
         logger.error(f"Broadcast error: {e}")
-        await bot.send_message(cid, f"❌ Xatolik: {str(e)[:100]}", reply_markup=main_menu())
+        await bot.send_message(cid, friendly_telegram_error(e, operation="matn bilan ishlash"), parse_mode="HTML", reply_markup=main_menu())
 
 # ================= EXPORT USERS (Telega.io) =================
 async def handle_export_users(m):
@@ -906,7 +926,7 @@ async def handle_export_users(m):
         import traceback
         print(f"❌ Traceback: {traceback.format_exc()}")
         logger.error(f"Export users error: {e}")
-        await bot.send_message(m.chat.id, f"ℹ️ Eksport xatosi: {str(e)[:200]}")
+        await bot.send_message(m.chat.id, friendly_telegram_error(e, operation="eksport"), parse_mode="HTML")
     finally:
         # Agar fayl qolib ketgan bo'lsa, uni o'chirish
         if export_path and os.path.exists(export_path):
@@ -926,7 +946,7 @@ async def handle_autopost(m):
         await bot.send_message(cid, "✅ Auto post saqlandi!")
     except Exception as e:
         logger.error(f"Autopost error: {e}")
-        await bot.send_message(cid, f"❌ Kanalga yuborishda xatolik: {str(e)[:100]}")
+        await bot.send_message(cid, friendly_telegram_error(e, operation="kanalga yuborish"), parse_mode="HTML")
     user_state[cid] = None
 
 # ================= MUSIC =================
@@ -1082,9 +1102,9 @@ async def handle_music_search(m):
         logger.error(f"Music search error: {e}")
         try:
             if search_msg:
-                await bot.edit_message_text(f"❌ Xatolik: {str(e)[:100]}", cid, search_msg.message_id, reply_markup=main_menu())
+                await bot.edit_message_text(friendly_telegram_error(e, operation="qidiruv"), cid, search_msg.message_id, parse_mode="HTML", reply_markup=main_menu())
             else:
-                await bot.send_message(cid, f"❌ Xatolik: {str(e)[:100]}", reply_markup=main_menu())
+                await bot.send_message(cid, friendly_telegram_error(e, operation="matn bilan ishlash"), parse_mode="HTML", reply_markup=main_menu())
         except Exception:
             pass
 
@@ -1122,7 +1142,7 @@ async def youtube_download_handler(call):
         import traceback
         logger.error(f"Traceback: {traceback.format_exc()}")
         try:
-            await bot.edit_message_text(f"❌ Xatolik: {str(e)[:200]}", cid, msg_id, reply_markup=main_menu())
+            await bot.edit_message_text(friendly_telegram_error(e, operation="media yuborish"), cid, msg_id, parse_mode="HTML", reply_markup=main_menu())
         except Exception:
             pass
 
@@ -1256,7 +1276,7 @@ async def download_youtube_audio_fast(cid, youtube_id, url, msg_id, track=None):
             if any(kw in error_lower for kw in ['sign in', 'confirm', 'bot detected', 'unavailable', 'blocked', 'forbidden', 'access denied', 'the page needs to be reloaded']):
                 error_msg = "❌ YouTube blokladi, iltimos boshqa qo'shiqni sinab ko'ring"
             else:
-                error_msg = f"❌ Yuklab olishda xatolik:\n<code>{error_detail[:400]}</code>"
+                error_msg = friendly_telegram_error(e, operation="YouTube yuklab olish")
             logger.warning(f"Fast download failed: {e}")
             await bot.send_message(cid, error_msg, parse_mode='HTML', reply_markup=main_menu())
             await bot.delete_message(cid, msg_id)
@@ -1318,7 +1338,7 @@ async def download_youtube_audio_fast(cid, youtube_id, url, msg_id, track=None):
         import traceback
         error_detail = str(e)
         error_trace = traceback.format_exc()
-        error_msg = f"❌ Yuklash xatosi:\n<code>{error_detail[:400]}</code>"
+        error_msg = friendly_telegram_error(e, operation="YouTube audio yuklab olish va yuborish")
         logger.error(f"Fast download error: {e}")
         logger.error(f"Traceback: {error_trace}")
         try:
@@ -1409,7 +1429,7 @@ async def video_handler(m):
                     await handle_video_to_mp3(cid, input_path, output_path, msg.message_id, promo)
                 except Exception as e:
                     logger.error(f"MP3 error: {e}")
-                    await bot.edit_message_text(f"❌ Xatolik: {str(e)[:100]}", cid, msg.message_id)
+                    await bot.edit_message_text(friendly_telegram_error(e, operation="video/audio yuborish"), cid, msg.message_id, parse_mode="HTML")
 
         elif state == "circle":
             output_path = os.path.join(TEMP_DIR, f"{cid}_circle.mp4")
@@ -1466,7 +1486,7 @@ async def handle_video_to_mp3(cid, input_path, output_path, msg_id, promo=""):
         safe_remove(output_path)
     except Exception as e:
         logger.error(f"MP3 error: {e}")
-        await bot.edit_message_text(f"❌ Xatolik: {str(e)[:100]}", cid, msg_id)
+        await bot.edit_message_text(friendly_telegram_error(e, operation="MP3 yuborish"), cid, msg_id, parse_mode="HTML")
         safe_remove(input_path)
         safe_remove(output_path)
 
@@ -1617,7 +1637,7 @@ async def handle_circle_video(cid, input_path, output_path, msg_id):
         await bot.edit_message_text("❌ Vaqt tugadi. Video juda katta.", cid, msg_id, reply_markup=main_menu())
     except Exception as e:
         logger.error(f"Circle video error: {e}")
-        await bot.edit_message_text(f"❌ Xatolik: {str(e)[:200]}", cid, msg_id, reply_markup=main_menu())
+        await bot.edit_message_text(friendly_telegram_error(e, operation="media yuborish"), cid, msg_id, parse_mode="HTML", reply_markup=main_menu())
     finally:
         # Har doim temp fayllarni tozalash
         safe_remove(input_path)
