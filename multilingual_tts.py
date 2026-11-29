@@ -2,6 +2,8 @@
 import asyncio
 import logging
 import re
+import unicodedata
+
 from langdetect import DetectorFactory, detect
 
 DetectorFactory.seed = 0
@@ -10,27 +12,79 @@ _VOICE_CACHE = None
 _VOICE_CACHE_LOCK = asyncio.Lock()
 
 _SCRIPT_PATTERNS = (
-    (r"[\uAC00-\uD7AF]", "ko"), (r"[\u3040-\u30FF]", "ja"),
-    (r"[\u4E00-\u9FFF]", "zh"), (r"[\u0600-\u06FF]", "ar"),
-    (r"[\u0590-\u05FF]", "he"), (r"[\u0E00-\u0E7F]", "th"),
-    (r"[\u0900-\u097F]", "hi"), (r"[\u0980-\u09FF]", "bn"),
-    (r"[\u0A00-\u0A7F]", "pa"), (r"[\u0A80-\u0AFF]", "gu"),
-    (r"[\u0B00-\u0B7F]", "or"), (r"[\u0B80-\u0BFF]", "ta"),
-    (r"[\u0C00-\u0C7F]", "te"), (r"[\u0C80-\u0CFF]", "kn"),
-    (r"[\u0D00-\u0D7F]", "ml"), (r"[\u0D80-\u0DFF]", "si"),
-    (r"[\u0E80-\u0EFF]", "lo"), (r"[\u1000-\u109F]", "my"),
-    (r"[\u1780-\u17FF]", "km"), (r"[\u0370-\u03FF]", "el"),
-    (r"[\u0400-\u052F]", "ru"), (r"[\u0530-\u058F]", "hy"),
-    (r"[\u10A0-\u10FF]", "ka"), (r"[\u1200-\u137F]", "am"),
+    (r"[\\uAC00-\\uD7AF]", "ko"), (r"[\\u3040-\\u30FF]", "ja"),
+    (r"[\\u4E00-\\u9FFF]", "zh"), (r"[\\u0600-\\u06FF]", "ar"),
+    (r"[\\u0590-\\u05FF]", "he"), (r"[\\u0E00-\\u0E7F]", "th"),
+    (r"[\\u0900-\\u097F]", "hi"), (r"[\\u0980-\\u09FF]", "bn"),
+    (r"[\\u0A00-\\u0A7F]", "pa"), (r"[\\u0A80-\\u0AFF]", "gu"),
+    (r"[\\u0B00-\\u0B7F]", "or"), (r"[\\u0B80-\\u0BFF]", "ta"),
+    (r"[\\u0C00-\\u0C7F]", "te"), (r"[\\u0C80-\\u0CFF]", "kn"),
+    (r"[\\u0D00-\\u0D7F]", "ml"), (r"[\\u0D80-\\u0DFF]", "si"),
+    (r"[\\u0E80-\\u0EFF]", "lo"), (r"[\\u1000-\\u109F]", "my"),
+    (r"[\\u1780-\\u17FF]", "km"), (r"[\\u0370-\\u03FF]", "el"),
+    (r"[\\u0400-\\u052F]", "ru"), (r"[\\u0530-\\u058F]", "hy"),
+    (r"[\\u10A0-\\u10FF]", "ka"), (r"[\\u1200-\\u137F]", "am"),
 )
 
+# Uzbek Latin and English share the same basic alphabet. These lexical signals
+# are therefore checked BEFORE langdetect, which often labels short Uzbek text
+# as English, Indonesian, or Turkish.
+_UZ_STRONG_WORDS = {
+    "salom", "assalomu", "alaykum", "rahmat", "iltimos", "qanday", "qandaysan",
+    "qalaysan", "yaxshimisiz", "yaxshiman", "xayr", "kechirasiz", "uzr",
+    "bugun", "ertaga", "kecha", "hozir", "nega", "qachon", "qayerda",
+    "qayerdan", "qayerga", "nima", "nimaga", "kim", "qaysi", "qancha",
+    "bo'ladi", "bo'ldi", "bo'lyapti", "bo'lmaydi", "bo'lsa", "bo'lishi",
+    "o'zbek", "o'zbekiston", "o'zbekcha", "o'zbekman", "o'qish", "o'qiyapman",
+    "g'oya", "g'alati", "to'g'ri", "yo'q", "haqiqatan", "albatta",
+    "iltimos", "marhamat", "tushundim", "tushunmadim", "bilmayman",
+    "gaplashamiz", "ko'rishamiz", "yuboring", "ayting", "qiling",
+}
+_UZ_COMMON_WORDS = {
+    "men", "sen", "siz", "u", "biz", "ular", "bu", "shu", "o'sha",
+    "va", "ham", "yoki", "lekin", "ammo", "uchun", "bilan", "haqida",
+    "kerak", "mumkin", "emas", "bor", "yo'q", "edi", "ekan", "bo'lsa",
+    "juda", "ko'p", "kam", "yangi", "katta", "kichik", "yaxshi", "yomon",
+    "endi", "yana", "faqat", "barcha", "hamma", "har", "bir", "qilib",
+    "qilgan", "qilaman", "qilamiz", "qilsa", "olaman", "olamiz", "bering",
+    "beradi", "keladi", "ketadi", "bo'ladi", "emasman", "menga", "senga",
+    "sizga", "undan", "bunga", "shuning", "chunki", "agar", "oldin",
+    "keyin", "ichida", "ustida", "orqali", "bugungi", "ertangi",
+}
+_UZ_APOSTROPHES = str.maketrans({"’": "'", "‘": "'", "ʻ": "'", "ʼ": "'", "`": "'"})
+
+
+def _looks_like_uzbek_latin(text):
+    """Return True only when Uzbek lexical evidence is stronger than a guess."""
+    normalized = unicodedata.normalize("NFKC", text).lower().translate(_UZ_APOSTROPHES)
+    # Apostrophe-bearing Uzbek letters/words are especially strong evidence.
+    if re.search(r"\\b(?:o|g)'[a-z]+", normalized):
+        return True
+
+    words = re.findall(r"[a-z]+(?:'[a-z]+)?", normalized)
+    if not words:
+        return False
+
+    strong_hits = sum(word in _UZ_STRONG_WORDS for word in words)
+    common_hits = sum(word in _UZ_COMMON_WORDS for word in words)
+    # A distinctive Uzbek word is enough for short messages ("Salom!").
+    # Otherwise require several Uzbek function/content words to avoid treating
+    # ordinary English sentences as Uzbek just because of a coincidental token.
+    if strong_hits:
+        return True
+    return common_hits >= 2 and common_hits / len(words) >= 0.25
+
+
 def detect_language(text):
-    """Detect language from writing system first, then statistical detection."""
+    """Detect language from writing system, Uzbek lexical clues, then statistics."""
     text = (text or "").strip()
     if not text:
         return None
+
+    # Uzbek Cyrillic has letters that distinguish it from Russian.
     if re.search(r"[ўқғҳЎҚҒҲ]", text):
         return "uz"
+
     for pattern, language in _SCRIPT_PATTERNS:
         if re.search(pattern, text):
             if language == "zh":
@@ -46,17 +100,17 @@ def detect_language(text):
                 except Exception:
                     pass
             return language
-    lowered = text.lower()
-    if any(marker in lowered for marker in ("o'z", "g'", "o‘", "g‘", "oʻ", "gʻ")):
+
+    lowered = text.lower().translate(_UZ_APOSTROPHES)
+    if _looks_like_uzbek_latin(lowered):
         return "uz"
-    uzbek_words = {"salom", "qalaysan", "qandaysan", "rahmat", "iltimos", "bugun", "ertaga", "yaxshi", "qanday", "nima", "uchun", "kerak", "bo'ldi", "bo‘ladi", "men", "siz", "biz", "bilan"}
-    words = set(re.findall(r"[a-zA-Zʻ’']+", lowered))
-    if len(words & uzbek_words) >= 2 or bool(words & {"qalaysan", "qandaysan", "rahmat", "ertaga", "iltimos"}):
-        return "uz"
+
     try:
-        return detect(text).lower().replace("_", "-").split("-")[0]
+        detected = detect(text).lower().replace("_", "-").split("-")[0]
+        return detected
     except Exception:
         return None
+
 
 async def select_native_voice(edge_tts_module, text, preferred_voice):
     """Choose an available voice matching the text language and requested gender."""
