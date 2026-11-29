@@ -1,10 +1,13 @@
 """Language detection and native-language voice selection for Edge TTS."""
+import asyncio
 import logging
 import re
 from langdetect import DetectorFactory, detect
 
 DetectorFactory.seed = 0
 logger = logging.getLogger("matnvoz.multilingual_tts")
+_VOICE_CACHE = None
+_VOICE_CACHE_LOCK = asyncio.Lock()
 
 _SCRIPT_PATTERNS = (
     (r"[\uAC00-\uD7AF]", "ko"), (r"[\u3040-\u30FF]", "ja"),
@@ -46,6 +49,10 @@ def detect_language(text):
     lowered = text.lower()
     if any(marker in lowered for marker in ("o'z", "g'", "o‘", "g‘", "oʻ", "gʻ")):
         return "uz"
+    uzbek_words = {"salom", "qalaysan", "qandaysan", "rahmat", "iltimos", "bugun", "ertaga", "yaxshi", "qanday", "nima", "uchun", "kerak", "bo'ldi", "bo‘ladi", "men", "siz", "biz", "bilan"}
+    words = set(re.findall(r"[a-zA-Zʻ’']+", lowered))
+    if len(words & uzbek_words) >= 2 or bool(words & {"qalaysan", "qandaysan", "rahmat", "ertaga", "iltimos"}):
+        return "uz"
     try:
         return detect(text).lower().replace("_", "-").split("-")[0]
     except Exception:
@@ -58,7 +65,12 @@ async def select_native_voice(edge_tts_module, text, preferred_voice):
         logger.warning("TTS language not detected; keeping selected voice")
         return preferred_voice, None
 
-    voices = await edge_tts_module.list_voices()
+    global _VOICE_CACHE
+    if _VOICE_CACHE is None:
+        async with _VOICE_CACHE_LOCK:
+            if _VOICE_CACHE is None:
+                _VOICE_CACHE = await edge_tts_module.list_voices()
+    voices = _VOICE_CACHE
     candidates = [
         item for item in voices
         if item.get("Locale", "").lower().split("-")[0] == language
