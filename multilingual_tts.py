@@ -38,7 +38,7 @@ _UZ_STRONG_WORDS = {
     "o'zbek", "o'zbekiston", "o'zbekcha", "o'zbekman", "o'qish", "o'qiyapman",
     "g'oya", "g'alati", "to'g'ri", "yo'q", "haqiqatan", "albatta",
     "iltimos", "marhamat", "tushundim", "tushunmadim", "bilmayman",
-    "gaplashamiz", "ko'rishamiz", "yuboring", "ayting", "qiling",
+    "gaplashamiz", "ko'rishamiz", "yuboring", "ayting", "qiling", "sevaman", "sog'indim",
 }
 _UZ_COMMON_WORDS = {
     "men", "sen", "siz", "u", "biz", "ular", "bu", "shu", "o'sha",
@@ -48,7 +48,7 @@ _UZ_COMMON_WORDS = {
     "endi", "yana", "faqat", "barcha", "hamma", "har", "bir", "qilib",
     "qilgan", "qilaman", "qilamiz", "qilsa", "olaman", "olamiz", "bering",
     "beradi", "keladi", "ketadi", "bo'ladi", "emasman", "menga", "senga",
-    "sizga", "undan", "bunga", "shuning", "chunki", "agar", "oldin",
+    "sizga", "seni", "sizni", "bizni", "menda", "senda", "undan", "bunga", "shuning", "chunki", "agar", "oldin",
     "keyin", "ichida", "ustida", "orqali", "bugungi", "ertangi",
 }
 _UZ_APOSTROPHES = str.maketrans({"’": "'", "‘": "'", "ʻ": "'", "ʼ": "'", "`": "'"})
