@@ -38,10 +38,10 @@ def detect_language(text):
                     return "ja" if detect(text) == "ja" else "zh"
                 except Exception:
                     return "zh"
-            if language == "ru":
+            if language in ("ru", "ar", "hi", "bn", "pa"):
                 try:
                     detected = detect(text)
-                    if detected in ("uk", "bg", "mk", "sr", "be"):
+                    if detected in ("uk", "bg", "mk", "sr", "be", "fa", "ur", "ps", "mr", "ne"):
                         return detected
                 except Exception:
                     pass
