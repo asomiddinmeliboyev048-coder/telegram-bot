@@ -391,13 +391,13 @@ async def start(m):
             return
 
         welcome_text = (
-            "👋 <b>MatnOvozBot'ga xush kelibsiz!</b>\\n\\n"
-            "🤖 Bot matn, ovoz, rasm va videolar bilan ishlaydi. Xizmatni menyudan tanlang:\\n\\n"
-            "🎤 <b>Matn → Ovoz</b> — matnni erkak, ayol, kulgili yoki Venom ovozida tinglang.\\n"
-            "🎙 <b>Ovoz → Matn</b> — ovozli xabar va audio yozuvni matnga aylantiring.\\n"
-            "📸 <b>Rasm → Matn</b> — surat, hujjat yoki skrinshot ichidagi yozuvlarni ajrating.\\n"
-            "🎬 <b>Video → MP3</b> — yuborgan videongizdan audioni ajrating.\\n"
-            "🔵 <b>Circle Video</b> — videoni Telegram yumaloq videosiga aylantiring.\\n"
+            "👋 <b>MatnOvozBot'ga xush kelibsiz!</b>\n\n"
+            "🤖 Bot matn, ovoz, rasm va videolar bilan ishlaydi. Xizmatni menyudan tanlang:\n\n"
+            "🎤 <b>Matn → Ovoz</b> — matnni erkak, ayol, kulgili yoki Venom ovozida tinglang.\n"
+            "🎙 <b>Ovoz → Matn</b> — ovozli xabar va audio yozuvni matnga aylantiring.\n"
+            "📸 <b>Rasm → Matn</b> — surat, hujjat yoki skrinshot ichidagi yozuvlarni ajrating.\n"
+            "🎬 <b>Video → MP3</b> — yuborgan videongizdan audioni ajrating.\n"
+            "🔵 <b>Circle Video</b> — videoni Telegram yumaloq videosiga aylantiring.\n"
             "💎 <b>Premium</b> — kengaytirilgan imkoniyatlar, OCR cheklovisiz foydalanish va reklamasiz xizmat."
         )
         await bot.send_message(cid, welcome_text, parse_mode='HTML', reply_markup=main_menu())
@@ -405,11 +405,11 @@ async def start(m):
         # Muhim yangilanishlar relizdan keyingi dastlabki 2 kun davomida ko'rsatiladi.
         if time.time() <= 1796237999:
             update_text = (
-                "📢 <b>MUHIM YANGILANISHLAR!</b>\\n\\n"
-                "✅ O'zbek lotin va kirill matnlarini aniqlash yaxshilandi.\\n"
-                "✅ Ovozli xabarni matnga aylantirish qo'shildi.\\n"
-                "✅ Rasmdagi matnni AI orqali ajratish qo'shildi.\\n"
-                "✅ Matnni ovozga aylantirganda endi faqat ovozli xabar yuboriladi.\\n\\n"
+                "📢 <b>MUHIM YANGILANISHLAR!</b>\n\n"
+                "✅ O'zbek lotin va kirill matnlarini aniqlash yaxshilandi.\n"
+                "✅ Ovozli xabarni matnga aylantirish qo'shildi.\n"
+                "✅ Rasmdagi matnni AI orqali ajratish qo'shildi.\n"
+                "✅ Matnni ovozga aylantirganda endi faqat ovozli xabar yuboriladi.\n\n"
                 "🆕 Bepul tarifda kuniga 1 ta rasm. Premium foydalanuvchilarda bu limit yo'q."
             )
             await bot.send_message(cid, update_text, parse_mode='HTML')
@@ -515,9 +515,9 @@ async def image_to_text_handler(m):
         if not allowed:
             await bot.send_message(
                 cid,
-                "⏳ <b>Bugungi bepul rasm → matn limiti tugadi.</b>\\n\\n"
+                "⏳ <b>Bugungi bepul rasm → matn limiti tugadi.</b>\n\n"
                 "Har bir foydalanuvchi bepul tarifda kuniga 1 ta rasmni matnga aylantira oladi. "
-                "Limit Toshkent vaqti bilan 00:00 da yangilanadi.\\n\\n"
+                "Limit Toshkent vaqti bilan 00:00 da yangilanadi.\n\n"
                 "💎 Premium foydalanuvchilar bu xizmatdan cheklovsiz foydalanadi.",
                 parse_mode="HTML",
                 reply_markup=main_menu()
@@ -795,7 +795,7 @@ async def text_handler(m):
         if txt == "📸 Rasm → Matn":
             await bot.send_message(
                 cid,
-                "📸 <b>Rasmdan matn olish</b>\\n\\n"
+                "📸 <b>Rasmdan matn olish</b>\n\n"
                 "Endi menga matn yozilgan rasm yoki skrinshot yuboring. "
                 "Rasmdagi yozuvlarni ajratib, asl tilida matn qilib qaytaraman.",
                 parse_mode="HTML"
@@ -1437,7 +1437,7 @@ async def download_youtube_audio_fast(cid, youtube_id, url, msg_id, track=None):
         cached_file = await get_cached_audio_file(cache_key)
         if cached_file and os.path.exists(cached_file):
             promo = await promo_for(cid)
-            caption = "🎵 YouTube Music\\n⚡ Keshdan" + (f"\\n\\n{promo}" if promo else "")
+            caption = "🎵 YouTube Music\n⚡ Keshdan" + (f"\n\n{promo}" if promo else "")
             await bot.edit_message_text("⚡ Keshdan yuborilmoqda...", cid, msg_id)
             with open(cached_file, "rb") as f:
                 await bot.send_audio(
@@ -1607,7 +1607,7 @@ async def download_youtube_audio_fast(cid, youtube_id, url, msg_id, track=None):
         promo = await promo_for(cid)
         audio_caption = f"🎵 {html.escape(str(uploader))[:100]} - {html.escape(str(title))[:150]}"
         if promo:
-            audio_caption += f"\\n\\n{promo}"
+            audio_caption += f"\n\n{promo}"
         with open(file_path, "rb") as f:
             await bot.send_audio(
                 cid, f,
