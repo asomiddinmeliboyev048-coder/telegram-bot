@@ -328,7 +328,8 @@ def get_users():
 def main_menu():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
     kb.add("🎤 Text → Voice", "🎬 Video → MP3")
-    kb.add("🔵 Circle Video", premium.BUTTON_TEXT)
+    kb.add("🎙 Ovoz → Matn", "🔵 Circle Video")
+    kb.add(premium.BUTTON_TEXT)
     return kb
 
 def voice_menu():
@@ -457,6 +458,109 @@ async def stat_cmd(m):
 
 AUTO_POST_TEXT = None
 
+# ================= SPEECH TO TEXT =================
+@bot.message_handler(content_types=['voice', 'audio'])
+async def speech_to_text_handler(m):
+    """Telegram voice/audio xabarlarini Groq Whisper orqali matnga aylantiradi."""
+    cid = m.chat.id
+    user_id = m.from_user.id
+
+    if not await check_subscription(user_id):
+        kb = types.InlineKeyboardMarkup()
+        kb.add(types.InlineKeyboardButton("📢 Obuna bo'lish", url="https://t.me/meliboyevdev"))
+        kb.add(types.InlineKeyboardButton("✅ Tekshirish", callback_data="check"))
+        await bot.send_message(cid, "❗️ Avval kanalga a'zo bo'ling:", reply_markup=kb)
+        return
+
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        await bot.send_message(
+            cid,
+            "⚙️ <b>Ovozdan matnga xizmati hozircha sozlanmagan.</b>\n\n"
+            "Administrator Groq API kalitini serverga ulashi kerak. Birozdan keyin qayta urinib ko'ring.",
+            parse_mode="HTML",
+            reply_markup=main_menu()
+        )
+        logger.error("GROQ_API_KEY sozlanmagan; speech-to-text so'rovi bajarilmadi")
+        return
+
+    media = m.voice or m.audio
+    if not media:
+        await bot.send_message(cid, "❌ Ovozli fayl aniqlanmadi. Iltimos, qayta yuboring.")
+        return
+
+    file_size = getattr(media, "file_size", None) or 0
+    if file_size > 20 * 1024 * 1024:
+        await bot.send_message(
+            cid,
+            "❌ <b>Audio fayl juda katta.</b>\n\n"
+            "📦 Telegram botlari bu usulda 20 MB gacha bo'lgan fayllarni yuklab olishi mumkin.\n"
+            "💡 Audioni qisqartiring yoki siqib, qayta yuboring.",
+            parse_mode="HTML"
+        )
+        return
+
+    status = await bot.send_message(cid, "🎧 Ovoz tinglanmoqda va matnga aylantirilmoqda...")
+    file_path = None
+    try:
+        file_info = await bot.get_file(media.file_id)
+        downloaded = await bot.download_file(file_info.file_path)
+        suffix = ".ogg" if m.voice else (Path(getattr(media, "file_name", "") or "audio.mp3").suffix or ".mp3")
+        file_path = os.path.join(TEMP_DIR, f"stt_{cid}_{uuid.uuid4().hex}{suffix}")
+        with open(file_path, "wb") as audio_file:
+            audio_file.write(downloaded)
+
+        from groq import AsyncGroq
+        client = AsyncGroq(api_key=api_key, timeout=90.0, max_retries=1)
+        with open(file_path, "rb") as audio_file:
+            result = await client.audio.transcriptions.create(
+                file=(os.path.basename(file_path), audio_file.read()),
+                model="whisper-large-v3-turbo",
+                response_format="verbose_json"
+            )
+
+        transcript = (getattr(result, "text", "") or "").strip()
+        detected_language = getattr(result, "language", None)
+        if not transcript:
+            await bot.edit_message_text(
+                "🤔 <b>Nutq aniqlanmadi.</b>\n\nOvoz aniqroq eshitiladigan qilib qayta yuboring.",
+                cid, status.message_id, parse_mode="HTML"
+            )
+            return
+
+        language_labels = {
+            "uz": "O'zbek", "ru": "Rus", "en": "Ingliz", "tr": "Turk",
+            "kk": "Qozoq", "ar": "Arab", "zh": "Xitoy", "hi": "Hind"
+        }
+        lang_line = f"🌐 Aniqlangan til: <b>{html.escape(language_labels.get(detected_language, detected_language or 'Noma’lum'))}</b>\n\n"
+        await bot.edit_message_text(
+            "📝 <b>Ovozli xabarning matni:</b>\n\n"
+            + html.escape(transcript[:3900])
+            + "\n\n" + lang_line,
+            cid, status.message_id, parse_mode="HTML"
+        )
+        if len(transcript) > 3900:
+            for offset in range(3900, len(transcript), 4000):
+                await bot.send_message(cid, html.escape(transcript[offset:offset + 4000]), parse_mode="HTML")
+    except Exception as e:
+        logger.exception("Speech-to-text xatosi")
+        detail = str(e).lower()
+        if "authentication" in detail or "api key" in detail or "401" in detail:
+            message = "🔑 <b>Ovozdan matnga xizmati sozlamasida muammo bor.</b> Administrator API kalitini tekshirishi kerak."
+        elif "rate limit" in detail or "429" in detail:
+            message = "⏳ <b>So'rovlar vaqtinchalik cheklangan.</b> Bir daqiqadan keyin qayta urinib ko'ring."
+        elif "timeout" in detail or "connection" in detail:
+            message = "🌐 <b>Aloqa muammosi.</b> Server xizmatga ulana olmadi. Birozdan keyin qayta urinib ko'ring."
+        else:
+            message = "❌ <b>Ovozni matnga aylantirib bo'lmadi.</b> Ovoz aniq va yetarlicha baland ekanini tekshirib, qayta yuboring."
+        try:
+            await bot.edit_message_text(message, cid, status.message_id, parse_mode="HTML")
+        except Exception:
+            await bot.send_message(cid, message, parse_mode="HTML")
+    finally:
+        safe_remove(file_path)
+
+
 # ================= TEXT HANDLER =================
 @bot.message_handler(content_types=['text'])
 async def text_handler(m):
@@ -524,6 +628,17 @@ async def text_handler(m):
         if txt in ["⬅️ Orqaga", "🔙 Orqaga"]:
             user_state[cid] = None
             await bot.send_message(cid, "📋 Asosiy menu", reply_markup=main_menu())
+            return
+
+        if txt == "🎙 Ovoz → Matn":
+            await bot.send_message(
+                cid,
+                "🎙 <b>Ovozdan matnga aylantirish</b>\n\n"
+                "Endi menga ovozli xabar yoki audio fayl yuboring. "
+                "Nutqni avtomatik aniqlab, matn ko'rinishida qaytaraman. "
+                "O'zbek, rus, ingliz va boshqa tillar qo'llab-quvvatlanadi.",
+                parse_mode="HTML"
+            )
             return
 
         if txt == "🎤 Text → Voice":
