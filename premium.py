@@ -136,6 +136,11 @@ def init_db():
             "CREATE TABLE IF NOT EXISTS usage ("
             "user_id INTEGER, day TEXT, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day))"
         )
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS image_ocr_usage ("
+            "user_id INTEGER, day TEXT, count INTEGER NOT NULL DEFAULT 0, "
+            "PRIMARY KEY (user_id, day))"
+        )
     _restore_from_firebase()
 
 
@@ -209,6 +214,37 @@ def check_free_limits(user_id, text):
         return False, "daily"
     return True, None
 
+
+
+# ================= RASM -> MATN KUNLIK LIMITI =================
+IMAGE_OCR_FREE_DAILY_LIMIT = 1
+
+def claim_image_ocr(user_id):
+    """Bepul foydalanuvchiga bugun bitta OCR urinishini atomar band qiladi."""
+    today = _today()
+    with _db() as c:
+        row = c.execute(
+            "SELECT count FROM image_ocr_usage WHERE user_id=? AND day=?",
+            (user_id, today),
+        ).fetchone()
+        used = row[0] if row else 0
+        if used >= IMAGE_OCR_FREE_DAILY_LIMIT:
+            return False, used
+        c.execute(
+            "INSERT INTO image_ocr_usage (user_id, day, count) VALUES (?, ?, 1) "
+            "ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1",
+            (user_id, today),
+        )
+        return True, used + 1
+
+def release_image_ocr(user_id):
+    """OCR muvaffaqiyatsiz bo'lsa, band qilingan kunlik limitni qaytaradi."""
+    with _db() as c:
+        c.execute(
+            "UPDATE image_ocr_usage SET count = CASE WHEN count > 0 THEN count - 1 ELSE 0 END "
+            "WHERE user_id=? AND day=?",
+            (user_id, _today()),
+        )
 
 # ================= ESLATMALAR (DB) =================
 def pop_due_notifications():
