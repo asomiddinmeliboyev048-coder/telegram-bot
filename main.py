@@ -331,7 +331,6 @@ def main_menu():
     kb.add("🎤 Text → Voice", "🎬 Video → MP3")
     kb.add("🎙 Ovoz → Matn", "📸 Rasm → Matn")
     kb.add("🔵 Circle Video", premium.BUTTON_TEXT)
-    kb.add(premium.BUTTON_TEXT)
     return kb
 
 def voice_menu():
@@ -391,7 +390,29 @@ async def start(m):
             await bot.send_message(cid, "❗️ Kanalga a'zo bo'ling:", reply_markup=kb)
             return
 
-        await bot.send_message(cid, "🔥 BOTGA XUSH KELIBSIZ!", reply_markup=main_menu())
+        welcome_text = (
+            "👋 <b>MatnOvozBot'ga xush kelibsiz!</b>\\n\\n"
+            "🤖 Bot matn, ovoz, rasm va videolar bilan ishlaydi. Xizmatni menyudan tanlang:\\n\\n"
+            "🎤 <b>Matn → Ovoz</b> — matnni erkak, ayol, kulgili yoki Venom ovozida tinglang.\\n"
+            "🎙 <b>Ovoz → Matn</b> — ovozli xabar va audio yozuvni matnga aylantiring.\\n"
+            "📸 <b>Rasm → Matn</b> — surat, hujjat yoki skrinshot ichidagi yozuvlarni ajrating.\\n"
+            "🎬 <b>Video → MP3</b> — yuborgan videongizdan audioni ajrating.\\n"
+            "🔵 <b>Circle Video</b> — videoni Telegram yumaloq videosiga aylantiring.\\n"
+            "💎 <b>Premium</b> — kengaytirilgan imkoniyatlar, OCR cheklovisiz foydalanish va reklamasiz xizmat."
+        )
+        await bot.send_message(cid, welcome_text, parse_mode='HTML', reply_markup=main_menu())
+
+        # Muhim yangilanishlar relizdan keyingi dastlabki 2 kun davomida ko'rsatiladi.
+        if time.time() <= 1796237999:
+            update_text = (
+                "📢 <b>MUHIM YANGILANISHLAR!</b>\\n\\n"
+                "✅ O'zbek lotin va kirill matnlarini aniqlash yaxshilandi.\\n"
+                "✅ Ovozli xabarni matnga aylantirish qo'shildi.\\n"
+                "✅ Rasmdagi matnni AI orqali ajratish qo'shildi.\\n"
+                "✅ Matnni ovozga aylantirganda endi faqat ovozli xabar yuboriladi.\\n\\n"
+                "🆕 Bepul tarifda kuniga 1 ta rasm. Premium foydalanuvchilarda bu limit yo'q."
+            )
+            await bot.send_message(cid, update_text, parse_mode='HTML')
 
         # Reklama (uzun tavsif + havola tugmasi) — faqat premium bo'lmaganlarga
         if await promo_for(user_id):
@@ -487,9 +508,28 @@ async def image_to_text_handler(m):
         logger.error("GROQ_API_KEY sozlanmagan; OCR so'rovi bajarilmadi")
         return
 
+    is_premium_user = await run_in_thread(premium.is_premium, user_id)
+    ocr_claimed = False
+    if not is_premium_user:
+        allowed, used = await run_in_thread(premium.claim_image_ocr, user_id)
+        if not allowed:
+            await bot.send_message(
+                cid,
+                "⏳ <b>Bugungi bepul rasm → matn limiti tugadi.</b>\\n\\n"
+                "Har bir foydalanuvchi bepul tarifda kuniga 1 ta rasmni matnga aylantira oladi. "
+                "Limit Toshkent vaqti bilan 00:00 da yangilanadi.\\n\\n"
+                "💎 Premium foydalanuvchilar bu xizmatdan cheklovsiz foydalanadi.",
+                parse_mode="HTML",
+                reply_markup=main_menu()
+            )
+            return
+        ocr_claimed = True
+
     media = m.photo[-1] if m.photo else m.document
     file_size = getattr(media, "file_size", 0) or 0
     if file_size > 20 * 1024 * 1024:
+        if ocr_claimed:
+            await run_in_thread(premium.release_image_ocr, user_id)
         await bot.send_message(
             cid,
             "❌ <b>Rasm hajmi juda katta.</b>\n\n"
@@ -539,6 +579,9 @@ async def image_to_text_handler(m):
         )
         extracted = (result.choices[0].message.content or "").strip()
         if not extracted:
+            if ocr_claimed:
+                await run_in_thread(premium.release_image_ocr, user_id)
+                ocr_claimed = False
             await bot.edit_message_text(
                 "🤔 <b>Rasm ichidan matn topilmadi.</b>\n\nRasm tiniqroq ekanini tekshirib, qayta yuboring.",
                 cid, status.message_id, parse_mode="HTML"
@@ -551,6 +594,12 @@ async def image_to_text_handler(m):
         for chunk in chunks[1:]:
             await bot.send_message(cid, html.escape(chunk), parse_mode="HTML")
     except Exception as e:
+        if ocr_claimed:
+            try:
+                await run_in_thread(premium.release_image_ocr, user_id)
+                ocr_claimed = False
+            except Exception:
+                logger.exception("OCR kunlik limitini qaytarishda xatolik")
         logger.exception("Image-to-text OCR xatosi")
         detail = str(e).lower()
         if "authentication" in detail or "api key" in detail or "401" in detail:
@@ -1387,13 +1436,15 @@ async def download_youtube_audio_fast(cid, youtube_id, url, msg_id, track=None):
         cache_key = youtube_id
         cached_file = await get_cached_audio_file(cache_key)
         if cached_file and os.path.exists(cached_file):
+            promo = await promo_for(cid)
+            caption = "🎵 YouTube Music\\n⚡ Keshdan" + (f"\\n\\n{promo}" if promo else "")
             await bot.edit_message_text("⚡ Keshdan yuborilmoqda...", cid, msg_id)
             with open(cached_file, "rb") as f:
                 await bot.send_audio(
                     cid, f,
                     title=track.get('name', 'Music') if track else 'Music',
                     performer=track.get('artist', 'YouTube') if track else 'YouTube',
-                    caption=f"🎵 YouTube Music\n⚡ Keshdan\n\n{PROMO_HTML}",
+                    caption=caption,
                     parse_mode='HTML',
                     reply_markup=main_menu()
                 )
@@ -1553,13 +1604,17 @@ async def download_youtube_audio_fast(cid, youtube_id, url, msg_id, track=None):
         uploader = info.get('uploader', track.get('artist', 'YouTube') if track else 'YouTube')
         duration = info.get('duration', track.get('duration', 0) if track else 0)
 
+        promo = await promo_for(cid)
+        audio_caption = f"🎵 {html.escape(str(uploader))[:100]} - {html.escape(str(title))[:150]}"
+        if promo:
+            audio_caption += f"\\n\\n{promo}"
         with open(file_path, "rb") as f:
             await bot.send_audio(
                 cid, f,
                 title=title,
                 performer=uploader,
                 duration=duration,
-                caption=f"🎵 {html.escape(str(uploader))[:100]} - {html.escape(str(title))[:150]}\n\n{PROMO_HTML}",
+                caption=audio_caption,
                 parse_mode='HTML',
                 reply_markup=main_menu()
             )
