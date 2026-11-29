@@ -493,7 +493,7 @@ async def text_handler(m):
             if not await run_in_thread(premium.is_premium, user_id):
                 hint = (f"\n\nℹ️ Bepul tarif: {premium.FREE_MAX_WORDS} so'zgacha, "
                         f"kuniga {premium.FREE_DAILY_LIMIT} ta so'rov.")
-            await bot.send_message(cid, "✍️ Matn yuboring (o'zbek tilida):" + hint)
+            await bot.send_message(cid, "✍️ Matn yuboring (istalgan tilda):" + hint)
             return
 
         if state == "choose_voice":
@@ -596,6 +596,11 @@ async def synthesize_with_retry(text, voice, out_path, attempts=3):
             kwargs = {"text": text, "voice": voice}
             if TTS_PROXY:
                 kwargs["proxy"] = TTS_PROXY
+            # Har bir matn tilini aniqlab, aynan shu tilning tabiiy Edge TTS ovozini tanlaymiz.
+            from multilingual_tts import select_native_voice
+            selected_voice, detected_language = await select_native_voice(et, text, voice)
+            kwargs["voice"] = selected_voice
+            logger.info("🌐 TTS language=%s voice=%s", detected_language or "unknown", selected_voice)
             communicate = et.Communicate(**kwargs)
             await communicate.save(out_path)
             if os.path.exists(out_path) and os.path.getsize(out_path) > 100:
