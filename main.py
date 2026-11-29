@@ -403,7 +403,7 @@ async def start(m):
         await bot.send_message(cid, welcome_text, parse_mode='HTML', reply_markup=main_menu())
 
         # Muhim yangilanishlar relizdan keyingi dastlabki 2 kun davomida ko'rsatiladi.
-        if time.time() <= 1796237999:
+        if time.time() <= 1796155091:
             update_text = (
                 "📢 <b>MUHIM YANGILANISHLAR!</b>\n\n"
                 "✅ O'zbek lotin va kirill matnlarini aniqlash yaxshilandi.\n"
