@@ -395,7 +395,7 @@ async def start(m):
             "🤖 Bot matn, ovoz, rasm va videolar bilan ishlaydi. Xizmatni menyudan tanlang:\n\n"
             "🎤 <b>Matn → Ovoz</b> — matnni erkak, ayol, kulgili yoki Venom ovozida tinglang.\n"
             "🎙 <b>Ovoz → Matn</b> — ovozli xabar va audio yozuvni matnga aylantiring.\n"
-            "📸 <b>Rasm → Matn</b> — surat, hujjat yoki skrinshot ichidagi yozuvlarni ajrating.\n"
+            "📸 <b>Rasm → Matn</b> — bepul tarifda kuniga 1 ta rasm, Premiumda cheklovsiz.\n"
             "🎬 <b>Video → MP3</b> — yuborgan videongizdan audioni ajrating.\n"
             "🔵 <b>Circle Video</b> — videoni Telegram yumaloq videosiga aylantiring.\n"
             "💎 <b>Premium</b> — kengaytirilgan imkoniyatlar, OCR cheklovisiz foydalanish va reklamasiz xizmat."
