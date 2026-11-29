@@ -1378,7 +1378,7 @@ async def video_handler(m):
         if incoming_size and incoming_size > 20 * 1024 * 1024:
             size_mb = incoming_size / (1024 * 1024)
             await bot.edit_message_text(
-                "❌ <b>Videoni yuklab bo'lmadi.</b>\\n\\n"
+                "❌ <b>Videoni yuklab bo'lmadi.</b>\n\n"
                 f"📦 <b>Video hajmi:</b> {size_mb:.1f} MB\\n"
                 "⚠️ <b>Sabab:</b> Telegram botlari orqali videoni yuklab olish limiti 20 MB. "
                 "Siz yuborgan video bu limitdan katta.\\n\\n"
