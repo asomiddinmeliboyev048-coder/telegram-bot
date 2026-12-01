@@ -452,7 +452,7 @@ async def start(m):
         await bot.send_message(cid, welcome_text, parse_mode='HTML', reply_markup=main_menu())
 
         # Referral yangiligi: relizdan keyingi dastlabki 2 kun davomida /start da ko'rsatiladi.
-        if time.time() <= 1796155091:
+        if time.time() <= 1796305639:
             referral_announcement = (
                 "🎉 <b>MATN OVOZ BOT'DA YANGI IMKONIYAT!</b>\n\n"
                 "🚀 Endi do‘stlaringizni taklif qilib, mutlaqo BEPUL Premium olishingiz mumkin!\n\n"
