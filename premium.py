@@ -303,12 +303,14 @@ def payment_text():
 def buy_kb():
     kb = types.InlineKeyboardMarkup()
     kb.add(types.InlineKeyboardButton("💳 Sotib olish", callback_data="prem_buy"))
+    kb.add(types.InlineKeyboardButton("🎁 Do‘stlarni taklif qilish", callback_data="referral_open"))
     return kb
 
 
 def renew_kb():
     kb = types.InlineKeyboardMarkup()
     kb.add(types.InlineKeyboardButton("🔄 Premiumni uzaytirish", callback_data="prem_buy"))
+    kb.add(types.InlineKeyboardButton("🎁 Do‘stlarni taklif qilish", callback_data="referral_open"))
     return kb
 
 

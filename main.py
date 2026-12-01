@@ -24,11 +24,12 @@ from telebot.async_telebot import AsyncTeleBot
 
 # Premium tizimi (alohida modul: premium.py)
 import premium
+import referral
 
 # Database import
 from database import (
     add_user, get_all_users, get_users_count, export_users_to_txt, get_user_stats,
-    firebase_save_user, firebase_get_user_count, FIREBASE_AVAILABLE, 
+    firebase_save_user, firebase_get_user_count, firebase_user_exists, FIREBASE_AVAILABLE, 
     get_all_user_ids_combined
 )
 
@@ -331,6 +332,7 @@ def main_menu():
     kb.add("🎤 Text → Voice", "🎬 Video → MP3")
     kb.add("🎙 Ovoz → Matn", "📸 Rasm → Matn")
     kb.add("🔵 Circle Video", premium.BUTTON_TEXT)
+    kb.add("🎁 Do‘stlarni taklif qilish")
     return kb
 
 def voice_menu():
@@ -351,6 +353,39 @@ def admin_menu():
 # MUHIM: umumiy text_handler dan OLDIN ro'yxatdan o'tishi kerak
 if bot:
     premium.setup(bot, OWNER_ID, TEMP_DIR)
+    referral.setup(bot)
+
+# ================= REFERRAL SIGNUP FINALIZATION =================
+async def finalize_referral_signup(user_id):
+    """Kanal obunasi tasdiqlangach, yangi foydalanuvchining referralini bir marta hisoblaydi."""
+    try:
+        result = await asyncio.to_thread(referral.complete_signup, user_id)
+        if not result:
+            return
+        referrer_id = result["referrer_id"]
+        invite_count = result["invite_count"]
+        if result["reward_earned"]:
+            expires_at = await asyncio.to_thread(premium.grant, referrer_id, 7)
+            await bot.send_message(
+                referrer_id,
+                "🎉 <b>Tabriklaymiz! Referral mukofoti qo‘lga kiritildi!</b>\n\n"
+                "Siz 2 nafar yangi do‘stingizni taklif qildingiz. "
+                "Hisobingizga <b>7 kunlik Premium</b> avtomatik qo‘shildi.\n"
+                f"📅 Premium muddati: <b>{premium.fmt_date(expires_at)}</b> gacha.\n\n"
+                "Yana 2 nafar yangi do‘st taklif qilib, yana 7 kunlik Premium olishingiz mumkin! 🎁",
+                parse_mode="HTML",
+            )
+        else:
+            await bot.send_message(
+                referrer_id,
+                "👥 <b>Yangi do‘stingiz taklif havolangiz orqali qo‘shildi!</b>\n\n"
+                f"🎯 Keyingi Premium mukofotigacha: <b>{invite_count % 2}/2</b> ta do‘st.\n"
+                "Yana bitta yangi do‘st taklif qilsangiz, 7 kunlik Premium olasiz! 💎",
+                parse_mode="HTML",
+            )
+    except Exception as e:
+        logger.error(f"Referral signup finalize xato ({user_id}): {e}")
+
 
 # ================= SUBSCRIPTION CALLBACK =================
 @bot.callback_query_handler(func=lambda c: c.data == "check")
@@ -360,6 +395,7 @@ async def check_callback(call):
     is_subscribed = await check_subscription(user_id)
     if is_subscribed:
         await bot.edit_message_text("✅ Obuna tasdiqlandi!", cid, call.message.message_id)
+        await finalize_referral_signup(user_id)
         await bot.send_message(cid, "🔥 BOTGA XUSH KELIBSIZ", reply_markup=main_menu())
     else:
         await bot.answer_callback_query(call.id, "❌ Avval kanalga obuna bo'ling!", show_alert=True)
@@ -375,7 +411,18 @@ async def start(m):
         username = m.from_user.username if m.from_user.username else None
         first_name = m.from_user.first_name if m.from_user.first_name else None
         last_name = m.from_user.last_name if m.from_user.last_name else None
-        
+
+        # Referral faqat botga avval kirmagan yangi akkaunt uchun qabul qilinadi.
+        known_users = set(get_all_users())
+        was_known = user_id in known_users or firebase_user_exists(user_id)
+        start_parts = (m.text or "").split(maxsplit=1)
+        referrer_id = None
+        if len(start_parts) > 1 and start_parts[1].startswith("ref_"):
+            raw_referrer = start_parts[1][4:]
+            if raw_referrer.isdigit():
+                referrer_id = int(raw_referrer)
+        referral.register_start(user_id, referrer_id, is_new_user=not was_known)
+
         # SQLite'ga saqlash
         save_user(user_id, username, first_name, last_name)
         
@@ -390,6 +437,8 @@ async def start(m):
             await bot.send_message(cid, "❗️ Kanalga a'zo bo'ling:", reply_markup=kb)
             return
 
+        await finalize_referral_signup(user_id)
+
         welcome_text = (
             "👋 <b>MatnOvozBot'ga xush kelibsiz!</b>\n\n"
             "🤖 Bot matn, ovoz, rasm va videolar bilan ishlaydi. Xizmatni menyudan tanlang:\n\n"
@@ -402,17 +451,20 @@ async def start(m):
         )
         await bot.send_message(cid, welcome_text, parse_mode='HTML', reply_markup=main_menu())
 
-        # Muhim yangilanishlar relizdan keyingi dastlabki 2 kun davomida ko'rsatiladi.
-        if time.time() <= 1796155091:
-            update_text = (
-                "📢 <b>MUHIM YANGILANISHLAR!</b>\n\n"
-                "✅ O'zbek lotin va kirill matnlarini aniqlash yaxshilandi.\n"
-                "✅ Ovozli xabarni matnga aylantirish qo'shildi.\n"
-                "✅ Rasmdagi matnni AI orqali ajratish qo'shildi.\n"
-                "✅ Matnni ovozga aylantirganda endi faqat ovozli xabar yuboriladi.\n\n"
-                "🆕 Bepul tarifda kuniga 1 ta rasm. Premium foydalanuvchilarda bu limit yo'q."
+        # Referral yangiligi: relizdan keyingi dastlabki 2 kun davomida /start da ko'rsatiladi.
+        if time.time() <= 1796305639:
+            referral_announcement = (
+                "🎉 <b>MATN OVOZ BOT'DA YANGI IMKONIYAT!</b>\n\n"
+                "🚀 Endi do‘stlaringizni taklif qilib, mutlaqo BEPUL Premium olishingiz mumkin!\n\n"
+                "🎁 <b>Qanday qilib Premium olish mumkin?</b>\n"
+                "1️⃣ Shaxsiy taklif havolangizni oling.\n"
+                "2️⃣ Havolani 2 nafar yangi do‘stingizga yuboring.\n"
+                "3️⃣ Do‘stlaringiz havola orqali botga kirib, /start tugmasini bosishsin.\n"
+                "4️⃣ Ikkalasi ham ro‘yxatdan o‘tgach, sizga 7 kunlik Premium avtomatik beriladi.\n\n"
+                "⭐ Har 2 ta yangi do‘st uchun yana 7 kunlik Premium olishingiz mumkin!\n"
+                "👇 Boshlash uchun «🎁 Do‘stlarni taklif qilish» tugmasini bosing."
             )
-            await bot.send_message(cid, update_text, parse_mode='HTML')
+            await bot.send_message(cid, referral_announcement, parse_mode='HTML')
 
         # Reklama (uzun tavsif + havola tugmasi) — faqat premium bo'lmaganlarga
         if await promo_for(user_id):
