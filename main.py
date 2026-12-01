@@ -396,7 +396,7 @@ async def check_callback(call):
     if is_subscribed:
         await bot.edit_message_text("✅ Obuna tasdiqlandi!", cid, call.message.message_id)
         await finalize_referral_signup(user_id)
-        await bot.send_message(cid, "🔥 BOTGA XUSH KELIBSIZ", reply_markup=main_menu())
+        await referral.send_invite_message(bot, cid, user_id)
     else:
         await bot.answer_callback_query(call.id, "❌ Avval kanalga obuna bo'ling!", show_alert=True)
 
@@ -439,39 +439,7 @@ async def start(m):
 
         await finalize_referral_signup(user_id)
 
-        welcome_text = (
-            "👋 <b>MatnOvozBot'ga xush kelibsiz!</b>\n\n"
-            "🤖 Bot matn, ovoz, rasm va videolar bilan ishlaydi. Xizmatni menyudan tanlang:\n\n"
-            "🎤 <b>Matn → Ovoz</b> — matnni erkak, ayol, kulgili yoki Venom ovozida tinglang.\n"
-            "🎙 <b>Ovoz → Matn</b> — ovozli xabar va audio yozuvni matnga aylantiring.\n"
-            "📸 <b>Rasm → Matn</b> — bepul tarifda kuniga 1 ta rasm, Premiumda cheklovsiz.\n"
-            "🎬 <b>Video → MP3</b> — yuborgan videongizdan audioni ajrating.\n"
-            "🔵 <b>Circle Video</b> — videoni Telegram yumaloq videosiga aylantiring.\n"
-            "💎 <b>Premium</b> — kengaytirilgan imkoniyatlar, OCR cheklovisiz foydalanish va reklamasiz xizmat."
-        )
-        await bot.send_message(cid, welcome_text, parse_mode='HTML', reply_markup=main_menu())
-
-        # Referral yangiligi: relizdan keyingi dastlabki 2 kun davomida /start da ko'rsatiladi.
-        if time.time() <= 1796305639:
-            referral_announcement = (
-                "🎉 <b>MATN OVOZ BOT'DA YANGI IMKONIYAT!</b>\n\n"
-                "🚀 Endi do‘stlaringizni taklif qilib, mutlaqo BEPUL Premium olishingiz mumkin!\n\n"
-                "🎁 <b>Qanday qilib Premium olish mumkin?</b>\n"
-                "1️⃣ Shaxsiy taklif havolangizni oling.\n"
-                "2️⃣ Havolani 2 nafar yangi do‘stingizga yuboring.\n"
-                "3️⃣ Do‘stlaringiz havola orqali botga kirib, /start tugmasini bosishsin.\n"
-                "4️⃣ Ikkalasi ham ro‘yxatdan o‘tgach, sizga 7 kunlik Premium avtomatik beriladi.\n\n"
-                "⭐ Har 2 ta yangi do‘st uchun yana 7 kunlik Premium olishingiz mumkin!\n"
-                "👇 Boshlash uchun «🎁 Do‘stlarni taklif qilish» tugmasini bosing."
-            )
-            await bot.send_message(cid, referral_announcement, parse_mode='HTML')
-
-        # Reklama (uzun tavsif + havola tugmasi) — faqat premium bo'lmaganlarga
-        if await promo_for(user_id):
-            await bot.send_message(
-                cid, PROMO_LONG, parse_mode='HTML',
-                reply_markup=promo_kb(), disable_web_page_preview=True
-            )
+        await referral.send_invite_message(bot, cid, user_id)
         print(f"DEBUG: /start reply sent to {m.chat.id}")
     except Exception as e:
         print(f"ERROR in start handler: {e}")
@@ -747,8 +715,7 @@ async def speech_to_text_handler(m):
             "kk": "Qozoq", "ar": "Arab", "zh": "Xitoy", "hi": "Hind"
         }
         lang_line = f"🌐 Aniqlangan til: <b>{html.escape(language_labels.get(detected_language, detected_language or 'Noma’lum'))}</b>\n\n"
-        await bot.edit_message_text(
-            "📝 <b>Ovozli xabarning matni:</b>\n\n"
+        await bot.edit_message_text(            "📝 <b>Ovozli xabarning matni:</b>\n\n"
             + html.escape(transcript[:3900])
             + "\n\n" + lang_line,
             cid, status.message_id, parse_mode="HTML"
@@ -1497,8 +1464,7 @@ async def download_youtube_audio_fast(cid, youtube_id, url, msg_id, track=None):
                     title=track.get('name', 'Music') if track else 'Music',
                     performer=track.get('artist', 'YouTube') if track else 'YouTube',
                     caption=caption,
-                    parse_mode='HTML',
-                    reply_markup=main_menu()
+                    parse_mode='HTML',                    reply_markup=main_menu()
                 )
             await bot.delete_message(cid, msg_id)
             return
