@@ -25,6 +25,7 @@ from telebot.async_telebot import AsyncTeleBot
 # Premium tizimi (alohida modul: premium.py)
 import premium
 import referral
+import voicelab
 
 # Database import
 from database import (
@@ -1054,16 +1055,56 @@ async def handle_tts(m):
     try:
         msg = await bot.send_message(cid, "🎙️ Ovoz yaratilmoqda...")
 
-        try:
-            await synthesize_with_retry(txt, voice, input_path)
-        except Exception as tts_err:
-            logger.error(f"TTS to'liq muvaffaqiyatsiz: {tts_err}")
-            if "403" in str(tts_err):
-                friendly = "⚠️ Ovoz xizmati vaqtincha band. Birozdan keyin qayta urinib ko'ring."
-            else:
-                friendly = "❌ Audio yaratilmadi. Qisqaroq matn yuborib ko'ring."
-            await safe_edit(friendly, cid, msg.message_id)
-            return
+        # VoiceLab: bepul foydalanuvchiga 2 ta muvaffaqiyatli sinov,
+        # premium foydalanuvchiga cheksiz. Har qanday xatoda eski Edge TTS fallback.
+        voicelab_reserved = False
+        voicelab_generated = False
+        voicelab_key = os.getenv("VOICELAB_API_KEY")
+
+        if voicelab_key:
+            try:
+                if is_prem:
+                    await voicelab.synthesize(txt, voice_type, input_path)
+                    voicelab_generated = True
+                    logger.info("VoiceLab TTS muvaffaqiyatli: premium user=%s", user_id)
+                else:
+                    voicelab_reserved = await asyncio.to_thread(
+                        voicelab.reserve_trial, user_id
+                    )
+                    if voicelab_reserved:
+                        try:
+                            await voicelab.synthesize(txt, voice_type, input_path)
+                            voicelab_generated = True
+                            await asyncio.to_thread(voicelab.commit_trial, user_id)
+                            voicelab_reserved = False
+                            logger.info("VoiceLab trial ishlatildi: user=%s", user_id)
+                        except Exception:
+                            await asyncio.to_thread(voicelab.release_trial, user_id)
+                            voicelab_reserved = False
+                            raise
+                    else:
+                        logger.info("VoiceLab trial tugagan; Edge TTS ishlatiladi: user=%s", user_id)
+            except Exception as voicelab_err:
+                logger.warning("VoiceLab ishlamadi, Edge TTS fallback: %s", voicelab_err)
+                if voicelab_reserved:
+                    try:
+                        await asyncio.to_thread(voicelab.release_trial, user_id)
+                    except Exception:
+                        logger.exception("VoiceLab trial reservation release xatosi")
+                    voicelab_reserved = False
+                safe_remove(input_path)
+
+        if not voicelab_generated:
+            try:
+                await synthesize_with_retry(txt, voice, input_path)
+            except Exception as tts_err:
+                logger.error(f"TTS to'liq muvaffaqiyatsiz: {tts_err}")
+                if "403" in str(tts_err):
+                    friendly = "⚠️ Ovoz xizmati vaqtincha band. Birozdan keyin qayta urinib ko'ring."
+                else:
+                    friendly = "❌ Audio yaratilmadi. Qisqaroq matn yuborib ko'ring."
+                await safe_edit(friendly, cid, msg.message_id)
+                return
 
         file_to_send = input_path
 
