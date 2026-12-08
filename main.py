@@ -1075,17 +1075,26 @@ async def handle_tts(m):
                         try:
                             await voicelab.synthesize(txt, voice_type, input_path)
                             voicelab_generated = True
-                            await asyncio.to_thread(
-                                voicelab.commit_trial, user_id, voicelab_reservation
-                            )
-                            voicelab_reservation = None
-                            logger.info("VoiceLab trial ishlatildi: user=%s", user_id)
                         except Exception:
                             await asyncio.to_thread(
                                 voicelab.release_trial, user_id, voicelab_reservation
                             )
                             voicelab_reservation = None
                             raise
+                        else:
+                            # Synthesis succeeded: never discard it or generate again if
+                            # the usage-counter write has a temporary database error.
+                            try:
+                                await asyncio.to_thread(
+                                    voicelab.commit_trial, user_id, voicelab_reservation
+                                )
+                                voicelab_reservation = None
+                                logger.info("VoiceLab trial ishlatildi: user=%s", user_id)
+                            except Exception:
+                                logger.exception(
+                                    "VoiceLab audio tayyor, ammo trial hisoblagichini "
+                                    "yangilashda xatolik; reservation saqlanib qoladi"
+                                )
                     else:
                         logger.info("VoiceLab trial tugagan; Edge TTS ishlatiladi: user=%s", user_id)
             except Exception as voicelab_err:
