@@ -1057,7 +1057,7 @@ async def handle_tts(m):
 
         # VoiceLab: bepul foydalanuvchiga 2 ta muvaffaqiyatli sinov,
         # premium foydalanuvchiga cheksiz. Har qanday xatoda eski Edge TTS fallback.
-        voicelab_reserved = False
+        voicelab_reservation = None
         voicelab_generated = False
         voicelab_key = os.getenv("VOICELAB_API_KEY")
 
@@ -1068,30 +1068,36 @@ async def handle_tts(m):
                     voicelab_generated = True
                     logger.info("VoiceLab TTS muvaffaqiyatli: premium user=%s", user_id)
                 else:
-                    voicelab_reserved = await asyncio.to_thread(
+                    voicelab_reservation = await asyncio.to_thread(
                         voicelab.reserve_trial, user_id
                     )
-                    if voicelab_reserved:
+                    if voicelab_reservation:
                         try:
                             await voicelab.synthesize(txt, voice_type, input_path)
                             voicelab_generated = True
-                            await asyncio.to_thread(voicelab.commit_trial, user_id)
-                            voicelab_reserved = False
+                            await asyncio.to_thread(
+                                voicelab.commit_trial, user_id, voicelab_reservation
+                            )
+                            voicelab_reservation = None
                             logger.info("VoiceLab trial ishlatildi: user=%s", user_id)
                         except Exception:
-                            await asyncio.to_thread(voicelab.release_trial, user_id)
-                            voicelab_reserved = False
+                            await asyncio.to_thread(
+                                voicelab.release_trial, user_id, voicelab_reservation
+                            )
+                            voicelab_reservation = None
                             raise
                     else:
                         logger.info("VoiceLab trial tugagan; Edge TTS ishlatiladi: user=%s", user_id)
             except Exception as voicelab_err:
                 logger.warning("VoiceLab ishlamadi, Edge TTS fallback: %s", voicelab_err)
-                if voicelab_reserved:
+                if voicelab_reservation:
                     try:
-                        await asyncio.to_thread(voicelab.release_trial, user_id)
+                        await asyncio.to_thread(
+                            voicelab.release_trial, user_id, voicelab_reservation
+                        )
                     except Exception:
                         logger.exception("VoiceLab trial reservation release xatosi")
-                    voicelab_reserved = False
+                    voicelab_reservation = None
                 safe_remove(input_path)
 
         if not voicelab_generated:
