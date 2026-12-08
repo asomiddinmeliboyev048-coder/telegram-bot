@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import uuid
@@ -145,8 +146,13 @@ def _voice_gender(voice):
             value = " ".join(map(str, value))
         parts.append(str(value))
     metadata = " ".join(parts).casefold()
+    # Whole-word matching matters: "male" is contained inside "female",
+    # and "man" is contained inside "woman".
     scores = {
-        gender: sum(term in metadata for term in terms)
+        gender: sum(
+            bool(re.search(r"(?<![a-z])" + re.escape(term) + r"(?![a-z])", metadata))
+            for term in terms
+        )
         for gender, terms in GENDER_TERMS.items()
     }
     if scores["male"] == scores["female"] == 0 or scores["male"] == scores["female"]:
