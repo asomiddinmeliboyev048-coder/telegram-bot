@@ -397,7 +397,6 @@ async def check_callback(call):
     if is_subscribed:
         await bot.edit_message_text("✅ Obuna tasdiqlandi!", cid, call.message.message_id)
         await finalize_referral_signup(user_id)
-        await referral.send_invite_message(bot, cid, user_id)
         await bot.send_message(
             cid,
             "🎤 <b>Kerakli xizmatni tanlang:</b>",
@@ -451,10 +450,6 @@ async def start(m):
             reply_markup=main_menu()
         )
         await finalize_referral_signup(user_id)
-        try:
-            await referral.send_invite_message(bot, cid, user_id)
-        except Exception as e:
-            logger.warning(f"Referral message failed: {e}")
         print(f"DEBUG: /start reply sent to {m.chat.id}")
     except Exception as e:
         print(f"ERROR in start handler: {e}")
