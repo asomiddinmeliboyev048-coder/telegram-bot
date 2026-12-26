@@ -329,7 +329,7 @@ def get_users():
 
 # ================= MENUS =================
 def main_menu():
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2, is_persistent=True)
     kb.add("🎤 Text → Voice", "🎬 Video → MP3")
     kb.add("🎙 Ovoz → Matn", "📸 Rasm → Matn")
     kb.add("🔵 Circle Video", premium.BUTTON_TEXT)
@@ -444,15 +444,17 @@ async def start(m):
             await bot.send_message(cid, "❗️ Kanalga a'zo bo'ling:", reply_markup=kb)
             return
 
-        await finalize_referral_signup(user_id)
-
-        await referral.send_invite_message(bot, cid, user_id)
         await bot.send_message(
             cid,
             "🎤 <b>Kerakli xizmatni tanlang:</b>",
             parse_mode="HTML",
             reply_markup=main_menu()
         )
+        await finalize_referral_signup(user_id)
+        try:
+            await referral.send_invite_message(bot, cid, user_id)
+        except Exception as e:
+            logger.warning(f"Referral message failed: {e}")
         print(f"DEBUG: /start reply sent to {m.chat.id}")
     except Exception as e:
         print(f"ERROR in start handler: {e}")
