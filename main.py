@@ -398,6 +398,12 @@ async def check_callback(call):
         await bot.edit_message_text("✅ Obuna tasdiqlandi!", cid, call.message.message_id)
         await finalize_referral_signup(user_id)
         await referral.send_invite_message(bot, cid, user_id)
+        await bot.send_message(
+            cid,
+            "🎤 <b>Kerakli xizmatni tanlang:</b>",
+            parse_mode="HTML",
+            reply_markup=main_menu()
+        )
     else:
         await bot.answer_callback_query(call.id, "❌ Avval kanalga obuna bo'ling!", show_alert=True)
 
@@ -441,6 +447,12 @@ async def start(m):
         await finalize_referral_signup(user_id)
 
         await referral.send_invite_message(bot, cid, user_id)
+        await bot.send_message(
+            cid,
+            "🎤 <b>Kerakli xizmatni tanlang:</b>",
+            parse_mode="HTML",
+            reply_markup=main_menu()
+        )
         print(f"DEBUG: /start reply sent to {m.chat.id}")
     except Exception as e:
         print(f"ERROR in start handler: {e}")
