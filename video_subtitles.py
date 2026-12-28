@@ -285,14 +285,14 @@ async def process_video(video_path, output_video, output_srt, style="white"):
                 timestamp_granularities=["segment"],
             )
 
-        transcript = (getattr(transcription, "text", "") or "").strip()
+        transcript = str(_value(transcription, "text", "") or "").strip()
         if not transcript:
             raise RuntimeError("Videoda aniqlanadigan nutq topilmadi.")
         segments = _segments_from_result(transcription, duration)
         if not segments:
             raise RuntimeError("Nutq vaqt belgilarini aniqlab bo'lmadi.")
 
-        language = getattr(transcription, "language", None) or "unknown"
+        language = _value(transcription, "language", None) or "unknown"
         already_uzbek = _is_uzbek(language, transcript)
         if already_uzbek:
             subtitle_texts = [item["text"] for item in segments]
