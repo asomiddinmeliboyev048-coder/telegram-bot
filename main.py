@@ -40,6 +40,7 @@ edge_tts = None
 
 # ================= FAST STARTUP =================
 load_dotenv()
+import video_subtitles
 print("DEBUG: Environment yuklandi...")
 
 logging.basicConfig(
@@ -89,6 +90,7 @@ video_queue = asyncio.Queue(maxsize=10)
 user_state = {}
 user_voice = {}
 active_tasks = {}
+subtitle_styles = {}
 
 # ================= LAZY LOAD =================
 def load_edge_tts():
@@ -331,6 +333,7 @@ def get_users():
 def main_menu():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2, is_persistent=True)
     kb.add("🎤 Text → Voice", "🎬 Video → MP3")
+    kb.add("🎞 Video → Subtitr")
     kb.add("🎙 Ovoz → Matn", "📸 Rasm → Matn")
     kb.add("🔵 Circle Video", premium.BUTTON_TEXT)
     kb.add("🎁 Do‘stlarni taklif qilish")
@@ -752,6 +755,24 @@ async def speech_to_text_handler(m):
         safe_remove(file_path)
 
 
+# ================= VIDEO SUBTITLE STYLE CALLBACK =================
+@bot.callback_query_handler(func=lambda c: (c.data or "").startswith("substyle:"))
+async def subtitle_style_callback(call):
+    cid = call.message.chat.id
+    style = (call.data or "").split(":", 1)[1]
+    if style not in video_subtitles.STYLES:
+        await bot.answer_callback_query(call.id, "Noto'g'ri subtitr uslubi.", show_alert=True)
+        return
+    subtitle_styles[cid] = style
+    user_state[cid] = "subtitles"
+    await bot.answer_callback_query(call.id, "Subtitr dizayni tanlandi!")
+    await bot.edit_message_text(
+        "✅ <b>Subtitr dizayni:</b> " + html.escape(video_subtitles.STYLES[style]["label"]) +
+        "\n\nEndi subtitr qo'yish kerak bo'lgan videoni yuboring.",
+        cid, call.message.message_id, parse_mode="HTML"
+    )
+
+
 # ================= TEXT HANDLER =================
 @bot.message_handler(content_types=['text'])
 async def text_handler(m):
@@ -828,6 +849,25 @@ async def text_handler(m):
                 "Endi menga matn yozilgan rasm yoki skrinshot yuboring. "
                 "Rasmdagi yozuvlarni ajratib, asl tilida matn qilib qaytaraman.",
                 parse_mode="HTML"
+            )
+            return
+
+        if txt == "🎞 Video → Subtitr":
+            user_state[cid] = "subtitle_style"
+            kb = types.InlineKeyboardMarkup(row_width=3)
+            kb.add(
+                types.InlineKeyboardButton("🤍 Oq", callback_data="substyle:white"),
+                types.InlineKeyboardButton("💛 Sariq", callback_data="substyle:yellow"),
+                types.InlineKeyboardButton("⬛ Qora fon", callback_data="substyle:box"),
+            )
+            await bot.send_message(
+                cid,
+                "🎞 <b>Video → O'zbekcha subtitr</b>\n\n"
+                "Subtitr ko'rinishini tanlang. Video ichidagi nutq tili avtomatik aniqlanadi; "
+                "o'zbekcha bo'lsa matn o'zgartirilmaydi, boshqa tillar o'zbekchaga tarjima qilinadi.\n\n"
+                "Keyin videoni yuboring (hozircha 20 MB gacha, 10 daqiqagacha).",
+                parse_mode="HTML",
+                reply_markup=kb,
             )
             return
 
@@ -1741,11 +1781,15 @@ async def video_queue_worker():
             await asyncio.sleep(1)
 
 # ================= VIDEO HANDLER =================
+@bot.message_handler(content_types=['document'], func=lambda m: bool(m.document and (m.document.mime_type or '').lower().startswith('video/')))
 @bot.message_handler(content_types=['video'])
 async def video_handler(m):
     cid = m.chat.id
     state = user_state.get(cid)
-    if state not in ["mp3", "circle"]:
+    if state not in ["mp3", "circle", "subtitles"]:
+        return
+    media = m.video or m.document
+    if not m.video and state != "subtitles":
         return
 
     input_path = None
@@ -1755,7 +1799,7 @@ async def video_handler(m):
 
         # Telegram Bot API cloud orqali botlar faylni 20 MB gacha yuklab olishi mumkin.
         # Hajmni get_file/download_file chaqiruvidan OLDIN tekshiramiz.
-        incoming_size = getattr(m.video, "file_size", None)
+        incoming_size = getattr(media, "file_size", None)
         if incoming_size and incoming_size > 20 * 1024 * 1024:
             size_mb = incoming_size / (1024 * 1024)
             await bot.edit_message_text(
@@ -1769,9 +1813,10 @@ async def video_handler(m):
             user_state[cid] = None
             return
 
-        file_info = await bot.get_file(m.video.file_id)
+        file_info = await bot.get_file(media.file_id)
         downloaded_file = await bot.download_file(file_info.file_path)
-        input_path = os.path.join(TEMP_DIR, f"{cid}_input.mp4")
+        media_suffix = Path(getattr(media, "file_name", "") or "video.mp4").suffix or ".mp4"
+        input_path = os.path.join(TEMP_DIR, f"{cid}_{uuid.uuid4().hex}_input{media_suffix}")
         with open(input_path, "wb") as f:
             f.write(downloaded_file)
 
@@ -1779,6 +1824,50 @@ async def video_handler(m):
         if file_size > 100 * 1024 * 1024:
             await bot.edit_message_text("❌ Video hajmi juda katta (>100MB).", cid, msg.message_id)
             safe_remove(input_path)
+            return
+
+        if state == "subtitles":
+            output_path = os.path.join(TEMP_DIR, f"{cid}_{uuid.uuid4().hex}_uzbek_subtitles.mp4")
+            srt_path = output_path[:-4] + ".srt"
+            await bot.edit_message_text(
+                "🎧 Video ovozi tinglanmoqda...\n\n"
+                "1/3 Nutq aniqlanmoqda\n2/3 O'zbekchaga tarjima qilinmoqda\n3/3 Subtitr videoga joylanmoqda",
+                cid, msg.message_id
+            )
+            try:
+                async with video_semaphore:
+                    result = await video_subtitles.process_video(
+                        input_path, output_path, srt_path,
+                        style=subtitle_styles.get(cid, "white")
+                    )
+                source_language = html.escape(str(result.get("language", "noma'lum")))
+                status_text = (
+                    "🇺🇿 <b>O'zbekcha subtitr tayyor!</b>\n"
+                    f"🌐 Aniqlangan til: <b>{source_language}</b>\n"
+                    f"📝 Subtitr satrlari: <b>{result.get('count', 0)}</b>\n"
+                    f"🎨 Dizayn: <b>{html.escape(result.get('style', 'Oq yozuv'))}</b>"
+                )
+                if result.get("already_uzbek"):
+                    status_text += "\n\nℹ️ Video o'zbek tilida edi — nutq asl holida subtitr qilindi."
+                await bot.edit_message_text(status_text + "\n\n📤 Video yuborilmoqda...", cid, msg.message_id, parse_mode="HTML")
+                with open(output_path, "rb") as video_file:
+                    await bot.send_video(
+                        cid, video_file,
+                        caption="🇺🇿 O'zbekcha subtitrli video",
+                        supports_streaming=True,
+                        reply_markup=main_menu()
+                    )
+                with open(srt_path, "rb") as subtitle_file:
+                    await bot.send_document(
+                        cid, subtitle_file,
+                        caption="📝 Alohida subtitr fayli (.srt)"
+                    )
+                await bot.delete_message(cid, msg.message_id)
+            finally:
+                safe_remove(input_path)
+                safe_remove(output_path)
+                safe_remove(srt_path)
+                user_state[cid] = None
             return
 
         if state == "mp3":
@@ -1810,6 +1899,8 @@ async def video_handler(m):
             safe_remove(input_path)
         if output_path:
             safe_remove(output_path)
+        if 'srt_path' in locals() and srt_path:
+            safe_remove(srt_path)
 
 async def run_ffmpeg_async(cmd):
     return await run_in_thread(subprocess.run, cmd, capture_output=True, text=True, timeout=300)
