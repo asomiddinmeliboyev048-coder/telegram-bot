@@ -86,21 +86,54 @@ def _wrap_caption(value, width=42):
     return "\n".join(lines[:3])
 
 
-def _segments_from_result(result):
+def _value(item, key, default=None):
+    if isinstance(item, dict):
+        return item.get(key, default)
+    return getattr(item, key, default)
+
+
+def _split_timed_text(text, start, end, max_words=9):
+    words = str(text or "").split()
+    if not words:
+        return []
+    chunks = [" ".join(words[i:i + max_words]) for i in range(0, len(words), max_words)]
+    weights = [max(1, len(chunk.split())) for chunk in chunks]
+    total = sum(weights)
+    span = max(0.4, end - start)
+    cursor = start
+    output = []
+    for index, (chunk, weight) in enumerate(zip(chunks, weights)):
+        chunk_end = end if index == len(chunks) - 1 else min(end, cursor + span * weight / total)
+        output.append({"start": cursor, "end": max(cursor + 0.25, chunk_end), "text": chunk})
+        cursor = chunk_end
+    return output
+
+
+def _segments_from_result(result, duration):
+    """Read Whisper's timed segments and split long lines into readable captions."""
+    raw_segments = _value(result, "segments", None) or []
     segments = []
-    for item in (getattr(result, "segments", None) or []):
-        text = (getattr(item, "text", "") or "").strip()
+    for item in raw_segments:
+        text = str(_value(item, "text", "") or "").strip()
         if not text:
             continue
-        segments.append({
-            "start": max(0.0, float(getattr(item, "start", 0) or 0)),
-            "end": max(0.1, float(getattr(item, "end", 0) or 0)),
-            "text": text,
-        })
+        try:
+            start = float(_value(item, "start", 0) or 0)
+            end = float(_value(item, "end", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        start = min(max(0.0, start), max(0.0, duration - 0.05))
+        end = min(max(start + 0.4, end), duration)
+        if end <= start:
+            end = min(duration, start + 0.8)
+        segments.extend(_split_timed_text(text, start, end))
+
+    # Some transcription responses omit segments. Divide the transcript into
+    # short timed caption blocks rather than displaying all words at once.
     if not segments:
-        transcript = (getattr(result, "text", "") or "").strip()
+        transcript = str(_value(result, "text", "") or "").strip()
         if transcript:
-            segments = [{"start": 0.0, "end": 4.0, "text": transcript}]
+            segments = _split_timed_text(transcript, 0.0, duration)
     return segments
 
 
@@ -194,9 +227,9 @@ def _burn_subtitles(video_path, srt_path, output_path, style, duration):
     _run([
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", str(video_path), "-vf", vf,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "25",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
-        "-movflags", "+faststart", "-threads", "2", str(output_path)
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+        "-movflags", "+faststart", "-threads", "0", str(output_path)
     ], timeout=max(300, int(duration * 3)))
 
     if os.path.getsize(output_path) > MAX_TELEGRAM_OUTPUT_BYTES:
@@ -206,11 +239,11 @@ def _burn_subtitles(video_path, srt_path, output_path, style, duration):
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(video_path), "-vf",
             f"scale='min(1280,iw)':-2,{vf}",
-            "-c:v", "libx264", "-preset", "veryfast",
+            "-c:v", "libx264", "-preset", "ultrafast",
             "-b:v", f"{video_bitrate}k", "-maxrate", f"{int(video_bitrate * 1.2)}k",
             "-bufsize", f"{video_bitrate * 2}k", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart",
-            "-threads", "2", str(output_path)
+            "-threads", "0", str(output_path)
         ], timeout=max(300, int(duration * 4)))
 
     if not os.path.exists(output_path) or os.path.getsize(output_path) == 0:
@@ -258,14 +291,14 @@ async def process_video(video_path, output_video, output_srt, style="white"):
                 timestamp_granularities=["segment"],
             )
 
-        transcript = (getattr(transcription, "text", "") or "").strip()
+        transcript = str(_value(transcription, "text", "") or "").strip()
         if not transcript:
             raise RuntimeError("Videoda aniqlanadigan nutq topilmadi.")
-        segments = _segments_from_result(transcription)
+        segments = _segments_from_result(transcription, duration)
         if not segments:
             raise RuntimeError("Nutq vaqt belgilarini aniqlab bo'lmadi.")
 
-        language = getattr(transcription, "language", None) or "unknown"
+        language = _value(transcription, "language", None) or "unknown"
         already_uzbek = _is_uzbek(language, transcript)
         if already_uzbek:
             subtitle_texts = [item["text"] for item in segments]
