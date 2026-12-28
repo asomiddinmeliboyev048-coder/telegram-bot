@@ -333,10 +333,9 @@ def get_users():
 def main_menu():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2, is_persistent=True)
     kb.add("🎤 Text → Voice", "🎬 Video → MP3")
-    kb.add("🎞 Video → Subtitr")
     kb.add("🎙 Ovoz → Matn", "📸 Rasm → Matn")
     kb.add("🔵 Circle Video", premium.BUTTON_TEXT)
-    kb.add("🎁 Do‘stlarni taklif qilish")
+    kb.add("🎞 Video → Subtitr", "🎁 Do‘stlarni taklif qilish")
     return kb
 
 def voice_menu():
@@ -1831,7 +1830,8 @@ async def video_handler(m):
             srt_path = output_path[:-4] + ".srt"
             await bot.edit_message_text(
                 "🎧 Video ovozi tinglanmoqda...\n\n"
-                "1/3 Nutq aniqlanmoqda\n2/3 O'zbekchaga tarjima qilinmoqda\n3/3 Subtitr videoga joylanmoqda",
+                "Nutq aniqlanmoqda va vaqtlar belgilanmoqda...\n"
+                "Keyin o'zbekchaga tarjima qilinib, subtitr videoga joylanadi.",
                 cid, msg.message_id
             )
             try:
@@ -1856,11 +1856,6 @@ async def video_handler(m):
                         caption="🇺🇿 O'zbekcha subtitrli video",
                         supports_streaming=True,
                         reply_markup=main_menu()
-                    )
-                with open(srt_path, "rb") as subtitle_file:
-                    await bot.send_document(
-                        cid, subtitle_file,
-                        caption="📝 Alohida subtitr fayli (.srt)"
                     )
                 await bot.delete_message(cid, msg.message_id)
             finally:
