@@ -86,21 +86,48 @@ def _wrap_caption(value, width=42):
     return "\n".join(lines[:3])
 
 
-def _segments_from_result(result):
+def _value(item, key, default=None):
+    if isinstance(item, dict):
+        return item.get(key, default)
+    return getattr(item, key, default)
+
+
+def _segments_from_result(result, duration):
+    """Read Whisper's timed segments; support both dict and SDK model objects."""
+    raw_segments = _value(result, "segments", None) or []
     segments = []
-    for item in (getattr(result, "segments", None) or []):
-        text = (getattr(item, "text", "") or "").strip()
+    for item in raw_segments:
+        text = str(_value(item, "text", "") or "").strip()
         if not text:
             continue
-        segments.append({
-            "start": max(0.0, float(getattr(item, "start", 0) or 0)),
-            "end": max(0.1, float(getattr(item, "end", 0) or 0)),
-            "text": text,
-        })
+        try:
+            start = float(_value(item, "start", 0) or 0)
+            end = float(_value(item, "end", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        start = min(max(0.0, start), max(0.0, duration - 0.05))
+        end = min(max(start + 0.25, end), duration)
+        if end <= start:
+            end = min(duration, start + 0.8)
+        segments.append({"start": start, "end": end, "text": text})
+
+    # If the API response has no segment timestamps, create short timed caption
+    # blocks from sentences instead of showing the entire transcript at once.
     if not segments:
-        transcript = (getattr(result, "text", "") or "").strip()
+        transcript = str(_value(result, "text", "") or "").strip()
         if transcript:
-            segments = [{"start": 0.0, "end": 4.0, "text": transcript}]
+            sentences = re.split(r"(?<=[.!?。！？])\\s+", transcript)
+            sentences = [part.strip() for part in sentences if part.strip()]
+            if not sentences:
+                sentences = [transcript]
+            weights = [max(1, len(part.split())) for part in sentences]
+            total_weight = sum(weights)
+            cursor = 0.0
+            for sentence, weight in zip(sentences, weights):
+                span = max(0.8, duration * weight / total_weight)
+                end = min(duration, cursor + span)
+                segments.append({"start": cursor, "end": end, "text": sentence})
+                cursor = end
     return segments
 
 
@@ -194,9 +221,9 @@ def _burn_subtitles(video_path, srt_path, output_path, style, duration):
     _run([
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", str(video_path), "-vf", vf,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "25",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
-        "-movflags", "+faststart", "-threads", "2", str(output_path)
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+        "-movflags", "+faststart", "-threads", "0", str(output_path)
     ], timeout=max(300, int(duration * 3)))
 
     if os.path.getsize(output_path) > MAX_TELEGRAM_OUTPUT_BYTES:
@@ -206,11 +233,11 @@ def _burn_subtitles(video_path, srt_path, output_path, style, duration):
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(video_path), "-vf",
             f"scale='min(1280,iw)':-2,{vf}",
-            "-c:v", "libx264", "-preset", "veryfast",
+            "-c:v", "libx264", "-preset", "ultrafast",
             "-b:v", f"{video_bitrate}k", "-maxrate", f"{int(video_bitrate * 1.2)}k",
             "-bufsize", f"{video_bitrate * 2}k", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart",
-            "-threads", "2", str(output_path)
+            "-threads", "0", str(output_path)
         ], timeout=max(300, int(duration * 4)))
 
     if not os.path.exists(output_path) or os.path.getsize(output_path) == 0:
@@ -261,7 +288,7 @@ async def process_video(video_path, output_video, output_srt, style="white"):
         transcript = (getattr(transcription, "text", "") or "").strip()
         if not transcript:
             raise RuntimeError("Videoda aniqlanadigan nutq topilmadi.")
-        segments = _segments_from_result(transcription)
+        segments = _segments_from_result(transcription, duration)
         if not segments:
             raise RuntimeError("Nutq vaqt belgilarini aniqlab bo'lmadi.")
 
