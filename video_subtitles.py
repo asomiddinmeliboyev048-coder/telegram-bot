@@ -116,7 +116,7 @@ def _segments_from_result(result, duration):
     if not segments:
         transcript = str(_value(result, "text", "") or "").strip()
         if transcript:
-            sentences = re.split(r"(?<=[.!?。！？])\\s+", transcript)
+            sentences = re.split(r"(?<=[.!?。！？])\s+", transcript)
             sentences = [part.strip() for part in sentences if part.strip()]
             if not sentences:
                 sentences = [transcript]
