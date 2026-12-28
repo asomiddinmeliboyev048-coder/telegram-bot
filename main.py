@@ -26,7 +26,6 @@ from telebot.async_telebot import AsyncTeleBot
 import premium
 import referral
 import voicelab
-import video_subtitles
 
 # Database import
 from database import (
@@ -41,6 +40,7 @@ edge_tts = None
 
 # ================= FAST STARTUP =================
 load_dotenv()
+import video_subtitles
 print("DEBUG: Environment yuklandi...")
 
 logging.basicConfig(
