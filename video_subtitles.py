@@ -92,8 +92,25 @@ def _value(item, key, default=None):
     return getattr(item, key, default)
 
 
+def _split_timed_text(text, start, end, max_words=9):
+    words = str(text or "").split()
+    if not words:
+        return []
+    chunks = [" ".join(words[i:i + max_words]) for i in range(0, len(words), max_words)]
+    weights = [max(1, len(chunk.split())) for chunk in chunks]
+    total = sum(weights)
+    span = max(0.4, end - start)
+    cursor = start
+    output = []
+    for index, (chunk, weight) in enumerate(zip(chunks, weights)):
+        chunk_end = end if index == len(chunks) - 1 else min(end, cursor + span * weight / total)
+        output.append({"start": cursor, "end": max(cursor + 0.25, chunk_end), "text": chunk})
+        cursor = chunk_end
+    return output
+
+
 def _segments_from_result(result, duration):
-    """Read Whisper's timed segments; support both dict and SDK model objects."""
+    """Read Whisper's timed segments and split long lines into readable captions."""
     raw_segments = _value(result, "segments", None) or []
     segments = []
     for item in raw_segments:
@@ -106,28 +123,17 @@ def _segments_from_result(result, duration):
         except (TypeError, ValueError):
             continue
         start = min(max(0.0, start), max(0.0, duration - 0.05))
-        end = min(max(start + 0.25, end), duration)
+        end = min(max(start + 0.4, end), duration)
         if end <= start:
             end = min(duration, start + 0.8)
-        segments.append({"start": start, "end": end, "text": text})
+        segments.extend(_split_timed_text(text, start, end))
 
-    # If the API response has no segment timestamps, create short timed caption
-    # blocks from sentences instead of showing the entire transcript at once.
+    # Some transcription responses omit segments. Divide the transcript into
+    # short timed caption blocks rather than displaying all words at once.
     if not segments:
         transcript = str(_value(result, "text", "") or "").strip()
         if transcript:
-            sentences = re.split(r"(?<=[.!?。！？])\s+", transcript)
-            sentences = [part.strip() for part in sentences if part.strip()]
-            if not sentences:
-                sentences = [transcript]
-            weights = [max(1, len(part.split())) for part in sentences]
-            total_weight = sum(weights)
-            cursor = 0.0
-            for sentence, weight in zip(sentences, weights):
-                span = max(0.8, duration * weight / total_weight)
-                end = min(duration, cursor + span)
-                segments.append({"start": cursor, "end": end, "text": sentence})
-                cursor = end
+            segments = _split_timed_text(transcript, 0.0, duration)
     return segments
 
 
