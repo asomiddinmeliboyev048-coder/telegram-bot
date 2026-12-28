@@ -82,6 +82,7 @@ bot = AsyncTeleBot(BOT_TOKEN) if BOT_TOKEN else None
 video_semaphore = asyncio.Semaphore(2)
 music_semaphore = asyncio.Semaphore(5)
 circle_semaphore = asyncio.Semaphore(1)
+subtitle_semaphore = asyncio.Semaphore(1)  # subtitr CPU'ni ko'p oladi
 
 # Video processing queue
 video_queue = asyncio.Queue(maxsize=10)
@@ -864,7 +865,7 @@ async def text_handler(m):
                 "🎞 <b>Video → O'zbekcha subtitr</b>\n\n"
                 "Subtitr ko'rinishini tanlang. Video ichidagi nutq tili avtomatik aniqlanadi; "
                 "o'zbekcha bo'lsa matn o'zgartirilmaydi, boshqa tillar o'zbekchaga tarjima qilinadi.\n\n"
-                "Keyin videoni yuboring (hozircha 20 MB gacha, 10 daqiqagacha).",
+                "Keyin videoni yuboring (20 MB gacha).",
                 parse_mode="HTML",
                 reply_markup=kb,
             )
@@ -1826,43 +1827,52 @@ async def video_handler(m):
             return
 
         if state == "subtitles":
-            output_path = os.path.join(TEMP_DIR, f"{cid}_{uuid.uuid4().hex}_uzbek_subtitles.mp4")
-            srt_path = output_path[:-4] + ".srt"
-            await bot.edit_message_text(
-                "🎧 Video ovozi tinglanmoqda...\n\n"
-                "Nutq aniqlanmoqda va vaqtlar belgilanmoqda...\n"
-                "Keyin o'zbekchaga tarjima qilinib, subtitr videoga joylanadi.",
-                cid, msg.message_id
-            )
+            user_state[cid] = None
+            style = subtitle_styles.get(cid, "white")
+            # Alohida papka: davriy tozalash uzoq ishlayotgan fayllarni o'chirib yubormaydi
+            job_dir = tempfile.mkdtemp(prefix=f"sub_{cid}_", dir=TEMP_DIR)
             try:
-                async with video_semaphore:
+                job_input = os.path.join(job_dir, "input" + media_suffix)
+                os.replace(input_path, job_input)
+                output_path = os.path.join(job_dir, "uzbek_subtitles.mp4")
+                srt_path = os.path.join(job_dir, "uzbek_subtitles.srt")
+
+                async def show_progress(text):
+                    await safe_edit(text, cid, msg.message_id)
+
+                if subtitle_semaphore.locked():
+                    await show_progress("⏳ Navbatdasiz. Oldingi video tugashi bilan boshlanadi...")
+                async with subtitle_semaphore:
                     result = await video_subtitles.process_video(
-                        input_path, output_path, srt_path,
-                        style=subtitle_styles.get(cid, "white")
+                        job_input, output_path, srt_path,
+                        style=style, progress=show_progress
                     )
-                source_language = html.escape(str(result.get("language", "noma'lum")))
-                status_text = (
-                    "🇺🇿 <b>O'zbekcha subtitr tayyor!</b>\n"
-                    f"🌐 Aniqlangan til: <b>{source_language}</b>\n"
-                    f"📝 Subtitr satrlari: <b>{result.get('count', 0)}</b>\n"
-                    f"🎨 Dizayn: <b>{html.escape(result.get('style', 'Oq yozuv'))}</b>"
+                await show_progress("📤 Video yuborilmoqda...")
+                caption = (
+                    "🇺🇿 O'zbekcha subtitrli video\n"
+                    f"🌐 Aniqlangan til: {html.escape(result['language'])}"
                 )
-                if result.get("already_uzbek"):
-                    status_text += "\n\nℹ️ Video o'zbek tilida edi — nutq asl holida subtitr qilindi."
-                await bot.edit_message_text(status_text + "\n\n📤 Video yuborilmoqda...", cid, msg.message_id, parse_mode="HTML")
                 with open(output_path, "rb") as video_file:
-                    await bot.send_video(
-                        cid, video_file,
-                        caption="🇺🇿 O'zbekcha subtitrli video",
-                        supports_streaming=True,
-                        reply_markup=main_menu()
-                    )
-                await bot.delete_message(cid, msg.message_id)
+                    if result["soft"]:
+                        await bot.send_document(
+                            cid, video_file, timeout=600, reply_markup=main_menu(),
+                            caption=caption + "\n\nℹ️ Video juda uzun: subtitr alohida trek sifatida "
+                                    "qo'shildi. VLC pleyerida oching."
+                        )
+                    else:
+                        await bot.send_video(
+                            cid, video_file, caption=caption, supports_streaming=True,
+                            timeout=600, reply_markup=main_menu()
+                        )
+                try:
+                    await bot.delete_message(cid, msg.message_id)
+                except Exception:
+                    pass
+            except video_subtitles.SubtitleError as e:
+                await safe_edit(f"❌ {e}", cid, msg.message_id)
             finally:
+                shutil.rmtree(job_dir, ignore_errors=True)
                 safe_remove(input_path)
-                safe_remove(output_path)
-                safe_remove(srt_path)
-                user_state[cid] = None
             return
 
         if state == "mp3":
@@ -1894,8 +1904,6 @@ async def video_handler(m):
             safe_remove(input_path)
         if output_path:
             safe_remove(output_path)
-        if 'srt_path' in locals() and srt_path:
-            safe_remove(srt_path)
 
 async def run_ffmpeg_async(cmd):
     return await run_in_thread(subprocess.run, cmd, capture_output=True, text=True, timeout=300)
